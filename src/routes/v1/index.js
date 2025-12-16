@@ -36,7 +36,7 @@ import storageRoute from './storage.route.js';
 import yarnReqRoute from './yarn/yarnReq.route.js';
 import config from '../../config/config.js';
 
-const router = express.Router();
+const router = express.Router({ strict: false, caseSensitive: false }); // Allow trailing slashes and case insensitive
 
 const defaultRoutes = [
   {

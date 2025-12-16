@@ -391,13 +391,62 @@ export const getAllYarnIssued = async (filters = {}) => {
     }
   }
 
-  const transactions = await YarnTransaction.find(mongooseFilter)
+  let transactions = await YarnTransaction.find(mongooseFilter)
     .populate({
       path: 'yarn',
       select: '_id yarnName yarnType status',
     })
     .sort({ transactionDate: -1 })
     .lean();
+
+  // Fetch production order information for each transaction
+  if (transactions.length > 0) {
+    const { ProductionOrder } = await import('../../models/production/index.js');
+    const orderNumbers = [...new Set(transactions.map(t => t.orderno).filter(Boolean))];
+    
+    if (orderNumbers.length > 0) {
+      const productionOrders = await ProductionOrder.find({
+        orderNumber: { $in: orderNumbers }
+      }).select('orderNumber currentFloor _id').lean();
+      
+      const orderMap = {};
+      productionOrders.forEach(order => {
+        orderMap[order.orderNumber] = {
+          floor: order.currentFloor,
+          orderId: order._id.toString()
+        };
+      });
+      
+      // Attach floor and orderId to each transaction
+      transactions.forEach(transaction => {
+        if (transaction.orderno && orderMap[transaction.orderno]) {
+          transaction.floor = orderMap[transaction.orderno].floor;
+          transaction.orderId = orderMap[transaction.orderno].orderId;
+        }
+      });
+    }
+  }
+
+  // Filter by order number if provided
+  if (filters.orderNumber) {
+    transactions = transactions.filter(t => 
+      t.orderno && t.orderno.toLowerCase().includes(filters.orderNumber.toLowerCase())
+    );
+  }
+
+  // Sort by order number (ascending), then by transaction date (descending)
+  transactions.sort((a, b) => {
+    // First sort by order number
+    const orderNoA = a.orderno || '';
+    const orderNoB = b.orderno || '';
+    if (orderNoA !== orderNoB) {
+      return orderNoA.localeCompare(orderNoB);
+    }
+    // If same order number, sort by date (newest first)
+    const dateA = new Date(a.transactionDate || 0);
+    const dateB = new Date(b.transactionDate || 0);
+    return dateB - dateA;
+  });
 
   return transactions;
 };

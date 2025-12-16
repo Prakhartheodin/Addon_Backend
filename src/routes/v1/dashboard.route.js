@@ -4,7 +4,7 @@ import validate from '../../middlewares/validate.js';
 import dashboardValidation from '../../validations/dashboard.validation.js';
 import dashboardController from '../../controllers/dashboard.controller.js';
 
-const router = express.Router();
+const router = express.Router({ strict: false });
 
 router
   .route('/')

@@ -48,4 +48,11 @@ router.delete('/:faqId', faqController.deleteFaqVector);
  */
 router.delete('/', faqController.clearAllFaqs);
 
+/**
+ * @route GET /v1/faq/autocomplete
+ * @desc Get autocomplete suggestions for order numbers and article IDs
+ * @access Public (for now, can add auth middleware later)
+ */
+router.get('/autocomplete', faqController.getAutocomplete);
+
 export default router;

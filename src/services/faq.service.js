@@ -3,6 +3,17 @@ import FaqVector from '../models/faqVector.model.js';
 import ApiError from '../utils/ApiError.js';
 import config from '../config/config.js';
 import * as aiToolService from './aiToolService.js';
+import * as blendService from './yarnManagement/blend.service.js';
+import * as yarnTypeService from './yarnManagement/yarnType.service.js';
+import * as countSizeService from './yarnManagement/countSize.service.js';
+import * as colorService from './yarnManagement/color.service.js';
+import * as supplierService from './yarnManagement/supplier.service.js';
+import * as yarnCatalogService from './yarnManagement/yarnCatalog.service.js';
+import * as yarnInventoryService from './yarnManagement/yarnInventory.service.js';
+import * as yarnTransactionService from './yarnManagement/yarnTransaction.service.js';
+import * as rawMaterialService from './rawMaterial.service.js';
+import * as processService from './process.service.js';
+import * as productAttributeService from './productAttribute.service.js';
 
 const openai = new OpenAI({
   apiKey: config.openai.apiKey,
@@ -169,8 +180,183 @@ export const bulkTrainFAQ = async (faqList) => {
 };
 
 /**
+ * Detect context category from question
+ * @param {string} question - User's question
+ * @returns {string|null} Context category or null
+ */
+const detectContextCategory = (question) => {
+  const normalized = question.toLowerCase().trim();
+  
+  // Map keywords to categories - ordered by specificity (longer/more specific first)
+  // This ensures "yarn blend" matches before just "blend"
+  const contextMap = [
+    // Most specific first
+    { keyword: 'yarn blend', category: 'yarn_blends' },
+    { keyword: 'yarn blends', category: 'yarn_blends' },
+    { keyword: 'yarn type', category: 'yarn_types' },
+    { keyword: 'yarn types', category: 'yarn_types' },
+    { keyword: 'yarn supplier', category: 'yarn_suppliers' },
+    { keyword: 'yarn suppliers', category: 'yarn_suppliers' },
+    { keyword: 'yarn color', category: 'yarn_colors' },
+    { keyword: 'yarn colors', category: 'yarn_colors' },
+    { keyword: 'yarn count size', category: 'yarn_count_sizes' },
+    { keyword: 'yarn count sizes', category: 'yarn_count_sizes' },
+    { keyword: 'yarn catalog', category: 'yarn_catalog' },
+    { keyword: 'yarn catalogue', category: 'yarn_catalog' },
+    { keyword: 'yarn inventory', category: 'yarn_inventory' },
+    { keyword: 'yarn stock', category: 'yarn_inventory' },
+    { keyword: 'yarn transaction', category: 'yarn_transactions' },
+    { keyword: 'yarn transactions', category: 'yarn_transactions' },
+    { keyword: 'yarn issue', category: 'yarn_issue' },
+    { keyword: 'yarn issued', category: 'yarn_issue' },
+    { keyword: 'yarn return', category: 'yarn_return' },
+    { keyword: 'yarn returned', category: 'yarn_return' },
+    { keyword: 'raw material', category: 'raw_materials' },
+    { keyword: 'raw materials', category: 'raw_materials' },
+    { keyword: 'product attribute', category: 'product_attributes' },
+    { keyword: 'product attributes', category: 'product_attributes' },
+    { keyword: 'storage slot', category: 'storage_slots' },
+    { keyword: 'storage slots', category: 'storage_slots' },
+    // Less specific (check after specific ones)
+    { keyword: 'count size', category: 'yarn_count_sizes' },
+    { keyword: 'count sizes', category: 'yarn_count_sizes' },
+    { keyword: 'blends', category: 'yarn_blends' },
+    { keyword: 'blend', category: 'yarn_blends' },
+    { keyword: 'types', category: 'yarn_types' },
+    { keyword: 'type', category: 'yarn_types' },
+    { keyword: 'suppliers', category: 'yarn_suppliers' },
+    { keyword: 'supplier', category: 'yarn_suppliers' },
+    { keyword: 'brands', category: 'yarn_suppliers' },
+    { keyword: 'brand', category: 'yarn_suppliers' },
+    { keyword: 'colors', category: 'yarn_colors' },
+    { keyword: 'color', category: 'yarn_colors' },
+    { keyword: 'categories', category: 'categories' },
+    { keyword: 'category', category: 'categories' },
+    { keyword: 'storage', category: 'storage_slots' },
+    { keyword: 'processes', category: 'processes' },
+    { keyword: 'process', category: 'processes' },
+    { keyword: 'attributes', category: 'product_attributes' },
+    { keyword: 'attribute', category: 'product_attributes' },
+    { keyword: 'machines', category: 'machines' },
+    { keyword: 'machine', category: 'machines' },
+    { keyword: 'products', category: 'products' },
+    { keyword: 'product', category: 'products' },
+    { keyword: 'items', category: 'products' },
+    { keyword: 'item', category: 'products' },
+  ];
+  
+  // Check for context keywords (most specific first)
+  for (const { keyword, category } of contextMap) {
+    // Use word boundaries to avoid partial matches
+    const regex = new RegExp(`\\b${keyword.replace(/\s+/g, '\\s+')}\\b`, 'i');
+    if (regex.test(normalized)) {
+      return category;
+    }
+  }
+  
+  return null;
+};
+
+/**
+ * Fetch context data for a category
+ * @param {string} category - Context category
+ * @returns {Promise<Object|null>} Context data or null
+ */
+const fetchContextData = async (category) => {
+  try {
+    switch (category) {
+      case 'yarn_blends':
+        const blends = await blendService.queryBlends({}, { limit: 20 });
+        return {
+          category: 'Yarn Blends',
+          data: blends.results || [],
+          total: blends.totalResults || 0
+        };
+      
+      case 'yarn_types':
+        const yarnTypes = await yarnTypeService.queryYarnTypes({}, { limit: 20 });
+        return {
+          category: 'Yarn Types',
+          data: yarnTypes.results || [],
+          total: yarnTypes.totalResults || 0
+        };
+      
+      case 'yarn_suppliers':
+        const suppliers = await supplierService.querySuppliers({}, { limit: 20 });
+        return {
+          category: 'Yarn Suppliers',
+          data: suppliers.results || [],
+          total: suppliers.totalResults || 0
+        };
+      
+      case 'yarn_colors':
+        const colors = await colorService.queryColors({}, { limit: 20 });
+        return {
+          category: 'Yarn Colors',
+          data: colors.results || [],
+          total: colors.totalResults || 0
+        };
+      
+      case 'yarn_count_sizes':
+        const countSizes = await countSizeService.queryCountSizes({}, { limit: 20 });
+        return {
+          category: 'Yarn Count Sizes',
+          data: countSizes.results || [],
+          total: countSizes.totalResults || 0
+        };
+      
+      case 'yarn_catalog':
+        const yarnCatalogs = await yarnCatalogService.queryYarnCatalogs({}, { limit: 20 });
+        return {
+          category: 'Yarn Catalog',
+          data: yarnCatalogs.results || [],
+          total: yarnCatalogs.totalResults || 0
+        };
+      
+      case 'yarn_inventory':
+        const inventories = await yarnInventoryService.queryYarnInventories({}, { limit: 20 });
+        return {
+          category: 'Yarn Inventory',
+          data: inventories.results || [],
+          total: inventories.totalResults || 0
+        };
+      
+      case 'raw_materials':
+        const rawMaterials = await rawMaterialService.queryRawMaterials({}, { limit: 20 });
+        return {
+          category: 'Raw Materials',
+          data: rawMaterials.results || [],
+          total: rawMaterials.totalResults || 0
+        };
+      
+      case 'processes':
+        const processes = await processService.queryProcesses({}, { limit: 20 });
+        return {
+          category: 'Processes',
+          data: processes.results || [],
+          total: processes.totalResults || 0
+        };
+      
+      case 'product_attributes':
+        const attributes = await productAttributeService.queryProductAttributes({}, { limit: 20 });
+        return {
+          category: 'Product Attributes',
+          data: attributes.results || [],
+          total: attributes.totalResults || 0
+        };
+      
+      default:
+        return null;
+    }
+  } catch (error) {
+    console.error(`Error fetching context data for ${category}:`, error);
+    return null;
+  }
+};
+
+/**
  * Ask question with AI tool calling and FAQ vector search
- * @param {string> question - User's question
+ * @param {string} question - User's question
  * @returns {Promise<Object>} Response object
  */
 export const askQuestion = async (question) => {
@@ -182,6 +368,26 @@ export const askQuestion = async (question) => {
     const normalizedQuestion = question.trim();
     if (normalizedQuestion.length === 0) {
       throw new ApiError(400, 'Question cannot be empty');
+    }
+    
+    // Check for slash commands (e.g., /commands, /help)
+    if (normalizedQuestion.startsWith('/')) {
+      const command = normalizedQuestion.toLowerCase();
+      if (command === '/commands' || command === '/help' || command === '/') {
+        const commandsResult = await aiToolService.getCommands();
+        return {
+          type: 'ai_tool',
+          intent: commandsResult.intent,
+          response: commandsResult.response,
+          confidence: 1.0,
+          source: 'slash_command',
+          data: {
+            type: 'ai_tool',
+            intent: commandsResult.intent,
+            response: commandsResult.response
+          }
+        };
+      }
     }
     
     // Step 1: Check FAQ vector search first for existing knowledge
@@ -354,13 +560,18 @@ Please provide a helpful response based on this FAQ knowledge.`
       // Step 5: AI Agent Fallback - Handle queries not covered by FAQ or AI tools
       console.log('No FAQ or AI tool match found, using AI agent fallback for:', normalizedQuestion);
       
+      // Detect context category from question
+      const contextCategory = detectContextCategory(normalizedQuestion);
+      let contextData = null;
+      
+      if (contextCategory) {
+        console.log(`Context detected: ${contextCategory}`);
+        contextData = await fetchContextData(contextCategory);
+      }
+      
       try {
-        const aiAgentResponse = await openai.chat.completions.create({
-          model: 'gpt-3.5-turbo',
-          messages: [
-            {
-              role: 'system',
-              content: `You are an AI agent of the Addon System, a comprehensive retail business intelligence platform. 
+        // Build system prompt with context data if available
+        let systemPrompt = `You are an AI agent of the Addon System, a comprehensive retail business intelligence platform. 
 
 SYSTEM CAPABILITIES & USE CASES:
 
@@ -380,6 +591,16 @@ SYSTEM CAPABILITIES & USE CASES:
 - Individual store analytics
 - Performance comparison and optimization
 
+🧵 Yarn Management (Complete)
+- Yarn catalog, inventory, transactions
+- Yarn types, suppliers, colors, blends, count sizes
+- Yarn issue and return tracking
+
+🏭 Production Management (Complete)
+- Production orders, articles, machines
+- Raw materials, processes, product attributes
+- Storage slots and inventory tracking
+
 🎯 KEY USE CASES:
 1. Sales Analysis: Track product performance, identify top sellers, analyze trends
 2. Store Optimization: Compare store performance, identify improvement opportunities  
@@ -387,13 +608,16 @@ SYSTEM CAPABILITIES & USE CASES:
 4. Product Insights: Analyze individual product performance across stores
 5. Geographic Analysis: City-wise performance, regional trends
 6. Inventory Optimization: Prevent stockouts, reduce excess inventory
+7. Yarn Management: Track yarn inventory, transactions, types, suppliers
+8. Production Tracking: Monitor production orders, articles, machine status
 
 💡 HOW TO USE:
 • Ask for reports: "Show me top products", "Generate sales report"
 • Analyze specific items: "Give me PE Mens Full Rib analysis"
 • Check store performance: "Show me store ABC data"
 • Get forecasts: "Next month sales forecast for Product X in Mumbai"
-• Compare performance: "Store performance analysis"
+• Yarn queries: "Show me yarn blends", "What yarn types do we have?"
+• Production queries: "Show me production orders", "What machines are on Floor 1?"
 
 IMPORTANT: You are in development and learning phase, improving day by day. Some advanced features may still be in development.
 
@@ -404,16 +628,94 @@ RESPONSE GUIDELINES:
 - If they ask about capabilities, explain what's available
 - If they ask about something not yet implemented, explain it's in development
 - Always provide helpful alternatives they can ask about
-- Be encouraging about future improvements`
+- Be encouraging about future improvements`;
+
+        // Add context data to system prompt if available
+        if (contextData && contextData.data && contextData.data.length > 0) {
+          systemPrompt += `\n\n📋 CURRENT CONTEXT: The user is asking about ${contextData.category}.
+          
+AVAILABLE DATA FOR ${contextData.category.toUpperCase()}:
+Total Records: ${contextData.total}
+Recent Data (showing up to 20 records):
+${JSON.stringify(contextData.data.slice(0, 20), null, 2)}
+
+IMPORTANT: Use this actual data to answer the user's question. Reference specific records, names, counts, and details from the data above. If the user asks a question about this category, use the provided data to give accurate, specific answers.`;
+
+          // Add category-specific guidance
+          switch (contextCategory) {
+            case 'yarn_blends':
+              systemPrompt += `\n\nFor yarn blends, you can answer questions like:
+- "How many blends do we have?" → Answer: ${contextData.total} blends
+- "What blends are available?" → List the blend names from the data
+- "Tell me about [blend name]" → Find and describe that specific blend
+- "Which blends are active?" → Filter and list active blends`;
+              break;
+            case 'yarn_types':
+              systemPrompt += `\n\nFor yarn types, you can answer questions like:
+- "How many yarn types?" → Answer: ${contextData.total} types
+- "What yarn types do we have?" → List the type names from the data
+- "Tell me about [type name]" → Find and describe that specific type`;
+              break;
+            case 'yarn_suppliers':
+              systemPrompt += `\n\nFor yarn suppliers, you can answer questions like:
+- "How many suppliers?" → Answer: ${contextData.total} suppliers
+- "What suppliers do we have?" → List supplier names and brands
+- "Tell me about [supplier name]" → Find and describe that specific supplier`;
+              break;
+            case 'yarn_colors':
+              systemPrompt += `\n\nFor yarn colors, you can answer questions like:
+- "How many colors?" → Answer: ${contextData.total} colors
+- "What colors are available?" → List color names and codes
+- "Tell me about [color name]" → Find and describe that specific color`;
+              break;
+            case 'yarn_count_sizes':
+              systemPrompt += `\n\nFor yarn count sizes, you can answer questions like:
+- "How many count sizes?" → Answer: ${contextData.total} count sizes
+- "What count sizes do we have?" → List the count size names
+- "Tell me about [count size]" → Find and describe that specific count size`;
+              break;
+            case 'yarn_catalog':
+              systemPrompt += `\n\nFor yarn catalog, you can answer questions like:
+- "How many yarns in catalog?" → Answer: ${contextData.total} yarns
+- "What yarns are available?" → List yarn names and details
+- "Tell me about [yarn name]" → Find and describe that specific yarn`;
+              break;
+            case 'raw_materials':
+              systemPrompt += `\n\nFor raw materials, you can answer questions like:
+- "How many raw materials?" → Answer: ${contextData.total} materials
+- "What raw materials do we have?" → List material names and details
+- "Tell me about [material name]" → Find and describe that specific material`;
+              break;
+            case 'processes':
+              systemPrompt += `\n\nFor processes, you can answer questions like:
+- "How many processes?" → Answer: ${contextData.total} processes
+- "What processes do we have?" → List process names
+- "Tell me about [process name]" → Find and describe that specific process`;
+              break;
+            case 'product_attributes':
+              systemPrompt += `\n\nFor product attributes, you can answer questions like:
+- "How many attributes?" → Answer: ${contextData.total} attributes
+- "What attributes do we have?" → List attribute names
+- "Tell me about [attribute name]" → Find and describe that specific attribute`;
+              break;
+          }
+        }
+
+        const aiAgentResponse = await openai.chat.completions.create({
+          model: 'gpt-3.5-turbo',
+          messages: [
+            {
+              role: 'system',
+              content: systemPrompt
             },
             {
               role: 'user',
               content: `User Query: "${normalizedQuestion}"
 
-Please respond as the Addon System AI agent, helping the user understand what you can do and suggesting alternative questions they can ask.`
+${contextData ? `\nNote: You have access to ${contextData.category} data. Use it to answer the user's question accurately with specific details from the data.` : '\nPlease respond as the Addon System AI agent, helping the user understand what you can do and suggesting alternative questions they can ask.'}`
             }
           ],
-          max_tokens: 400,
+          max_tokens: 600,
           temperature: 0.7
         });
         

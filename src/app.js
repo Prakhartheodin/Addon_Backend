@@ -46,9 +46,36 @@ app.use(mongoSanitize());
 // gzip compression
 app.use(compression());
 
-// enable cors
-app.use(cors());
-app.options('*', cors());
+// enable cors - allow frontend origin
+const corsOptions = {
+  origin: function (origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin) return callback(null, true);
+    
+    // List of allowed origins
+    const allowedOrigins = [
+      'http://localhost:3000',      // Next.js frontend (default)
+      'http://localhost:3001',       // Alternative frontend port
+      'http://127.0.0.1:3000',
+      'http://127.0.0.1:3001',
+      'https://addons.theodin.in',   // Production frontend
+      'https://addon-api.theodin.in' // Production API (for CORS preflight)
+    ];
+    
+    if (allowedOrigins.indexOf(origin) !== -1 || origin.includes('localhost') || origin.includes('127.0.0.1')) {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  exposedHeaders: ['Content-Range', 'X-Content-Range']
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // jwt authentication
 app.use(passport.initialize());
@@ -68,8 +95,14 @@ app.get('/', (req, res) => {
   });
 });
 
-// v1 api routes
-app.use('/v1', routes);
+// v1 api routes - handle trailing slashes
+app.use('/v1', (req, res, next) => {
+  // Remove trailing slash for routing (Express Router handles both, but this prevents redirects)
+  if (req.path !== '/' && req.path.endsWith('/')) {
+    req.url = req.path.slice(0, -1) + (req.url.includes('?') ? req.url.substring(req.url.indexOf('?')) : '');
+  }
+  next();
+}, routes);
 
 // send back a 404 error for any unknown api request
 app.use((req, res, next) => {

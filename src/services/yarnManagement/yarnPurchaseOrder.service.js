@@ -4,10 +4,33 @@ import ApiError from '../../utils/ApiError.js';
 import { yarnPurchaseOrderStatuses } from '../../models/yarnReq/yarnPurchaseOrder.model.js';
 
 export const getPurchaseOrders = async ({ startDate, endDate, statusCode }) => {
-  const start = new Date(startDate);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(endDate);
-  end.setHours(23, 59, 59, 999);
+  // Validate and set default dates if not provided
+  let start, end;
+  
+  if (startDate) {
+    start = new Date(startDate);
+    if (isNaN(start.getTime())) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid startDate provided');
+    }
+    start.setHours(0, 0, 0, 0);
+  } else {
+    // Default to 1 year ago if not provided
+    start = new Date();
+    start.setFullYear(start.getFullYear() - 1);
+    start.setHours(0, 0, 0, 0);
+  }
+  
+  if (endDate) {
+    end = new Date(endDate);
+    if (isNaN(end.getTime())) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid endDate provided');
+    }
+    end.setHours(23, 59, 59, 999);
+  } else {
+    // Default to today if not provided
+    end = new Date();
+    end.setHours(23, 59, 59, 999);
+  }
 
   const filter = {
     createDate: {

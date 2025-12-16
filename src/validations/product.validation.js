@@ -45,6 +45,7 @@ const getProducts = {
     limit: Joi.number().integer(),
     page: Joi.number().integer(),
     populate: Joi.string(),
+    search: Joi.string().allow(''), // Allow search parameter
   }),
 };
 

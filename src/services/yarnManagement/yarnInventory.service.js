@@ -27,6 +27,7 @@ const transformInventoryForResponse = (inventory) => {
       netWeight: (st.totalNetWeight || 0) + blocked,
       numberOfCones: st.numberOfCones || 0,
     },
+    blockedNetWeight: blocked,
     inventoryStatus: inventory.inventoryStatus,
     overbooked: inventory.overbooked,
   };
