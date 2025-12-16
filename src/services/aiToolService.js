@@ -10,10 +10,238 @@ import Product from '../models/product.model.js';
 import { OpenAI } from 'openai';
 import config from '../config/config.js';
 import * as dashboardService from './dashboard.service.js'; // Added missing import
+// Extended imports for yarn, machine, production, and order data
+import * as machineService from './machine.service.js';
+import * as yarnCatalogService from './yarnManagement/yarnCatalog.service.js';
+import * as yarnInventoryService from './yarnManagement/yarnInventory.service.js';
+import * as yarnTransactionService from './yarnManagement/yarnTransaction.service.js';
+import * as yarnReqService from './yarnManagement/yarnReq.service.js';
+import * as yarnPurchaseOrderService from './yarnManagement/yarnPurchaseOrder.service.js';
+import * as yarnTypeService from './yarnManagement/yarnType.service.js';
+import * as supplierService from './yarnManagement/supplier.service.js';
+import * as countSizeService from './yarnManagement/countSize.service.js';
+import * as colorService from './yarnManagement/color.service.js';
+import * as blendService from './yarnManagement/blend.service.js';
+import * as rawMaterialService from './rawMaterial.service.js';
+import * as processService from './process.service.js';
+import * as productAttributeService from './productAttribute.service.js';
+import * as productionService from './production/order.service.js';
+import * as orderService from './order.service.js';
+import * as yarnBoxService from './yarnManagement/yarnBox.service.js';
+import * as yarnConeService from './yarnManagement/yarnCone.service.js';
+import * as storageSlotService from './storageManagement/storageSlot.service.js';
+import Machine from '../models/machine.model.js';
+import { Article, ProductionOrder } from '../models/production/index.js';
 
 const openai = new OpenAI({
   apiKey: config.openai.apiKey,
 });
+
+/**
+ * Generate pagination HTML helper
+ * @param {number} currentPage - Current page number
+ * @param {number} totalPages - Total number of pages
+ * @param {number} totalCount - Total number of items
+ * @param {string} categoryName - Name of the category (e.g., "storage slots", "products")
+ * @returns {string} HTML string with pagination controls
+ */
+const generatePaginationHTML = (currentPage, totalPages, totalCount, categoryName) => {
+  if (totalPages <= 1) return '';
+  
+  const prevPage = currentPage > 1 ? currentPage - 1 : null;
+  const nextPage = currentPage < totalPages ? currentPage + 1 : null;
+  
+  // Create page buttons (show up to 5 pages around current page)
+  const pageButtons = [];
+  const startPage = Math.max(1, currentPage - 2);
+  const endPage = Math.min(totalPages, currentPage + 2);
+  
+  if (startPage > 1) {
+    pageButtons.push({ page: 1, label: '1' });
+    if (startPage > 2) {
+      pageButtons.push({ page: null, label: '...' });
+    }
+  }
+  
+  for (let i = startPage; i <= endPage; i++) {
+    pageButtons.push({ page: i, label: i.toString() });
+  }
+  
+  if (endPage < totalPages) {
+    if (endPage < totalPages - 1) {
+      pageButtons.push({ page: null, label: '...' });
+    }
+    pageButtons.push({ page: totalPages, label: totalPages.toString() });
+  }
+  
+  // Generate unique ID for this pagination container
+  const paginationId = `pagination-${categoryName}-${currentPage}-${Date.now()}`;
+  
+  return `
+    <div class="pagination-container" data-pagination-id="${paginationId}" style="margin-top: 20px; padding: 15px; background: rgba(30, 41, 59, 0.8); border-radius: 8px; text-align: center; border: 1px solid rgba(148, 163, 184, 0.2);">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 15px;">
+        <div style="flex: 1; text-align: left;">
+          ${prevPage ? `
+            <button 
+              class="pagination-btn pagination-prev" 
+              data-category="${categoryName}" 
+              data-page="${prevPage}"
+              style="padding: 8px 16px; background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; transition: all 0.2s ease; box-shadow: 0 2px 4px rgba(59, 130, 246, 0.3);"
+              onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 4px 8px rgba(59, 130, 246, 0.4)';"
+              onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 2px 4px rgba(59, 130, 246, 0.3)';"
+            >
+              ← Previous Page
+            </button>
+          ` : `
+            <span style="color: #94a3b8; padding: 8px 16px;">No previous page</span>
+          `}
+        </div>
+        <div style="flex: 1; text-align: center;">
+          <strong style="color: #f1f5f9; font-size: 1.1em;">Page ${currentPage} of ${totalPages}</strong>
+          <br><span style="color: #94a3b8; font-size: 0.9em;">(${totalCount.toLocaleString()} total items)</span>
+        </div>
+        <div style="flex: 1; text-align: right;">
+          ${nextPage ? `
+            <button 
+              class="pagination-btn pagination-next" 
+              data-category="${categoryName}" 
+              data-page="${nextPage}"
+              style="padding: 8px 16px; background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; transition: all 0.2s ease; box-shadow: 0 2px 4px rgba(59, 130, 246, 0.3);"
+              onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 4px 8px rgba(59, 130, 246, 0.4)';"
+              onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 2px 4px rgba(59, 130, 246, 0.3)';"
+            >
+              Next Page →
+            </button>
+          ` : `
+            <span style="color: #94a3b8; padding: 8px 16px;">No next page</span>
+          `}
+        </div>
+      </div>
+      
+      <!-- Page Number Buttons -->
+      <div style="display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 15px;">
+        ${pageButtons.map(btn => {
+          if (btn.page === null) {
+            return `<span style="color: #94a3b8; padding: 8px;">${btn.label}</span>`;
+          }
+          const isCurrent = btn.page === currentPage;
+          return `
+            <button 
+              class="pagination-btn pagination-page" 
+              data-category="${categoryName}" 
+              data-page="${btn.page}"
+              style="
+                padding: 8px 14px; 
+                background: ${isCurrent ? 'linear-gradient(135deg, #10b981 0%, #059669 100%)' : 'rgba(51, 65, 85, 0.9)'}; 
+                color: ${isCurrent ? 'white' : '#e2e8f0'}; 
+                border: ${isCurrent ? 'none' : '1px solid rgba(148, 163, 184, 0.3)'}; 
+                border-radius: 6px; 
+                cursor: ${isCurrent ? 'default' : 'pointer'}; 
+                font-weight: ${isCurrent ? '600' : '500'}; 
+                transition: all 0.2s ease;
+                ${isCurrent ? 'box-shadow: 0 2px 4px rgba(16, 185, 129, 0.3);' : ''}
+              "
+              ${!isCurrent ? `onmouseover="this.style.background='rgba(59, 130, 246, 0.2)'; this.style.borderColor='#3b82f6'; this.style.transform='translateY(-1px)';"` : ''}
+              ${!isCurrent ? `onmouseout="this.style.background='rgba(51, 65, 85, 0.9)'; this.style.borderColor='rgba(148, 163, 184, 0.3)'; this.style.transform='translateY(0)';"` : ''}
+              ${isCurrent ? 'disabled' : ''}
+            >
+              ${btn.label}
+            </button>
+          `;
+        }).join('')}
+      </div>
+      
+      <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(148, 163, 184, 0.2);">
+        <p style="margin: 0; color: #94a3b8; font-size: 0.9em;">
+          💡 <strong style="color: #e2e8f0;">Tip:</strong> Click the buttons above to navigate, or ask me: 
+          ${prevPage ? `"Show ${categoryName} page ${prevPage}"` : ''} 
+          ${prevPage && nextPage ? ' or ' : ''} 
+          ${nextPage ? `"Show ${categoryName} page ${nextPage}"` : ''}
+          ${totalPages > 2 ? ` or any page from 1 to ${totalPages}` : ''}
+        </p>
+      </div>
+      
+      <script>
+        (function() {
+          // Initialize global pagination handler if it doesn't exist
+          if (!window.paginationHandler) {
+            window.paginationHandler = {
+              isProcessing: false,
+              lastClickTime: 0,
+              lastCategory: null,
+              lastPage: null,
+              globalListenerAttached: false
+            };
+            
+            // Attach a single global listener to document body for all pagination clicks
+            // This prevents multiple listeners from being attached and works with frontend's event system
+            if (!window.paginationHandler.globalListenerAttached) {
+              window.paginationHandler.globalListenerAttached = true;
+              
+              document.body.addEventListener('click', function(e) {
+                const button = e.target.closest('.pagination-btn');
+                if (!button || button.disabled) {
+                  return;
+                }
+                
+                const category = button.getAttribute('data-category');
+                const page = button.getAttribute('data-page');
+                
+                if (!category || !page) {
+                  return;
+                }
+                
+                // Global debounce: prevent rapid clicks
+                const now = Date.now();
+                const timeSinceLastClick = now - window.paginationHandler.lastClickTime;
+                const isSameRequest = window.paginationHandler.lastCategory === category && 
+                                      window.paginationHandler.lastPage === page;
+                
+                // If same request within 2 seconds, ignore it
+                if (isSameRequest && timeSinceLastClick < 2000) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  return;
+                }
+                
+                // If already processing any pagination click, ignore
+                if (window.paginationHandler.isProcessing) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  return;
+                }
+                
+                // Mark as processing
+                window.paginationHandler.isProcessing = true;
+                window.paginationHandler.lastClickTime = now;
+                window.paginationHandler.lastCategory = category;
+                window.paginationHandler.lastPage = page;
+                
+                // Prevent default and stop propagation to avoid duplicate handlers
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                
+                // Dispatch the custom event that the frontend expects
+                const paginationEvent = new CustomEvent('paginationNavigate', {
+                  detail: { category, page },
+                  bubbles: true,
+                  cancelable: true
+                });
+                document.dispatchEvent(paginationEvent);
+                
+                // Reset processing flag after a delay
+                setTimeout(() => {
+                  window.paginationHandler.isProcessing = false;
+                }, 2000);
+              }, true); // Use capture phase to catch early
+            }
+          }
+        })();
+      </script>
+    </div>
+  `;
+};
 
 /**
  * Use OpenAI to intelligently detect intent and extract parameters
@@ -32,28 +260,88 @@ const detectIntentWithAI = async (question) => {
           
           Analyze the user's question and return a JSON object with the following structure:
           {
-            "action": "one of: getProductForecast, getProductAnalysis, getStoreAnalysisByName, getTopProducts, getProductCount, getSalesReport, getAnalyticsDashboard, getCapabilities",
+            "action": "one of: getProductForecast, getProductAnalysis, getStoreAnalysisByName, getTopProducts, getProductCount, getProductsList, getStoresList, getSalesReport, getSalesData, getAnalyticsDashboard, getBrandPerformance, getCapabilities, getMachineStatistics, getMachinesByStatus, getMachinesByFloor, getYarnCatalog, getYarnInventory, getLiveInventory, getRecentPOStatus, getYarnTransactions, getYarnRequisitions, getYarnPurchaseOrders, getYarnIssue, getYarnReturn, getYarnTypes, getYarnSuppliers, getYarnCountSizes, getYarnColors, getYarnBlends, getRawMaterials, getProcesses, getProductAttributes, getProductionOrders, getProductionDashboard, getOrders",
             "params": {
               "productName": "extracted product name or null",
               "city": "extracted city name or null", 
               "storeName": "extracted store name or null",
               "period": "extracted time period or null",
-              "limit": "extracted number limit or null"
+              "limit": "extracted number limit or null",
+              "page": "extracted page number (e.g., 'page 2', 'page 3') or null",
+              "machineStatus": "extracted machine status (Active, Under Maintenance, Idle) or null",
+              "floor": "extracted floor name or null",
+              "machineCode": "extracted machine code or null",
+              "yarnType": "extracted yarn type or null",
+              "yarnId": "extracted yarn ID or null",
+              "orderId": "extracted order ID or null",
+              "status": "extracted status (active, inactive, true, false) or null - for stores filtering"
             },
             "description": "brief description of what the user wants",
             "confidence": 0.9
           }
           
           Rules:
+          - For yarn catalog: action = "getYarnCatalog" if asking about yarn catalog/list/types
+          - For yarn inventory: action = "getYarnInventory" if asking about yarn inventory/stock/quantity (includes recent PO status)
+          - For live inventory: action = "getLiveInventory" if asking about live inventory only (without PO status)
+          - For recent PO status: action = "getRecentPOStatus" if asking about recent purchase order status
+          - For yarn transactions: action = "getYarnTransactions" if asking about yarn transactions/history
+          - For yarn requisitions: action = "getYarnRequisitions" if asking about yarn requisitions/requests
+          - For yarn purchase orders: action = "getYarnPurchaseOrders" if asking about yarn purchase orders/PO
+          - For yarn issue: action = "getYarnIssue" if asking about yarn issued or yarn issue
+          - For yarn return: action = "getYarnReturn" if asking about yarn returned or yarn return
+          - For yarn types: action = "getYarnTypes" if asking about yarn types
+          - For yarn suppliers/brands: action = "getYarnSuppliers" if asking about yarn suppliers or brands
+          - For yarn count sizes: action = "getYarnCountSizes" if asking about yarn count sizes
+          - For yarn colors: action = "getYarnColors" if asking about yarn colors
+          - For yarn blends: action = "getYarnBlends" if asking about yarn blends or just "blends"
+          - For yarn boxes: action = "getYarnBoxes" if asking about yarn boxes
+          - For yarn cones: action = "getYarnCones" if asking about yarn cones
+          - For categories: action = "getCategories" if asking about product categories
+          - For storage slots: action = "getStorageSlots" if asking about storage slots or storage
+          - For raw materials: action = "getRawMaterials" if asking about raw materials
+          - For processes: action = "getProcesses" if asking about processes
+          - For product attributes: action = "getProductAttributes" if asking about product attributes or just "attributes"
+          - For machine statistics: action = "getMachineStatistics" if asking about machine stats/counts
+          - For machines by status: action = "getMachinesByStatus", extract machineStatus (Active, Under Maintenance, Idle)
+          - For machines by floor: action = "getMachinesByFloor", extract floor name
+          - For production orders: action = "getProductionOrders", extract orderId or status if mentioned
+          - For production dashboard: action = "getProductionDashboard" for production overview
+          - For orders: action = "getOrders", extract orderId or status if mentioned
           - For sales forecasts: action = "getProductForecast", extract productName and city
-          - For product analysis: action = "getProductAnalysis", extract productName
+          - For product analysis: action = "getProductAnalysis", extract productName (ONLY for retail products, NOT for yarn/machine/raw material/process/attribute/blend)
           - For store analysis: action = "getStoreAnalysisByName", extract storeName (only if a specific store name is mentioned)
           - For city-based analytics: action = "getAnalyticsDashboard", extract city (when asking for analytics/performance in a city)
           - For top products: action = "getTopProducts", extract city if mentioned
           - For capabilities: action = "getCapabilities" if asking about what the system can do
           - For sales reports: action = "getSalesReport", extract period, city if mentioned
+          - For sales data/transactions: action = "getSalesData" if asking about sales records, transactions, or sales details
+          - For sales filtered by city: action = "getSalesData", extract city parameter
+          - For sales filtered by product: action = "getSalesData", extract productName parameter
+          - For sales filtered by store: action = "getSalesData", extract storeName parameter
+          - For sales filtered by date range: action = "getSalesData", extract dateFrom and dateTo parameters
           - For analytics: action = "getAnalyticsDashboard" for general business insights or city-based analysis
-          - For product count: action = "getProductCount" if asking about inventory
+          - For brand performance: action = "getBrandPerformance" if asking about brand performance, brand data, or brand analysis
+          - For product count: action = "getProductCount" if asking about product inventory
+          - For products list or items: action = "getProductsList" if asking about list of products/items from master catalog
+          - For stores list: action = "getStoresList" if asking about list of stores
+          - For stores filtered by city: action = "getStoresList", extract city parameter
+          - For stores filtered by status: action = "getStoresList", extract status parameter (active/inactive)
+          - For stores filtered by city and status: action = "getStoresList", extract both city and status parameters
+          
+          CRITICAL RULE: NEVER use "getProductAnalysis" for queries containing these keywords: yarn, machine, raw material, process, attribute, blend, supplier, color, count size, type, types, category, categories, box, boxes, cone, cones, storage. 
+          - "yarn types" MUST use action "getYarnTypes"
+          - "yarn suppliers" MUST use action "getYarnSuppliers"  
+          - "yarn colors" MUST use action "getYarnColors"
+          - "yarn blends" MUST use action "getYarnBlends"
+          - "yarn boxes" MUST use action "getYarnBoxes"
+          - "yarn cones" MUST use action "getYarnCones"
+          - "categories" MUST use action "getCategories"
+          - "storage slots" or "storage" MUST use action "getStorageSlots"
+          - "raw materials" MUST use action "getRawMaterials"
+          - "processes" MUST use action "getProcesses"
+          - "product attributes" or "attributes" MUST use action "getProductAttributes"
+          Use the specific actions listed above instead.
           
           IMPORTANT: 
           - "mumbai", "delhi", "bangalore" etc. are CITIES, not store names
@@ -71,7 +359,46 @@ const detectIntentWithAI = async (question) => {
           - "store performance in mumbai" → getAnalyticsDashboard with city="mumbai" (stores in Mumbai)
           - "give me analytics for mumbai store" → getAnalyticsDashboard with city="mumbai" (stores in Mumbai)
           - "what are your capabilities" → getCapabilities
-          - "top 5 products in delhi" → getTopProducts with city="delhi", limit=5`
+          - "top 5 products in delhi" → getTopProducts with city="delhi", limit=5
+          - "show me machine statistics" → getMachineStatistics
+          - "machines on floor 1" → getMachinesByFloor with floor="Floor 1"
+          - "active machines" → getMachinesByStatus with machineStatus="Active"
+          - "show me yarn catalog" → getYarnCatalog
+          - "yarn inventory" → getYarnInventory (includes recent PO status)
+          - "live inventory" → getLiveInventory (inventory only, no PO status)
+          - "recent po status" → getRecentPOStatus
+          - "yarn transactions" → getYarnTransactions
+          - "yarn issue" or "yarn issued" → getYarnIssue
+          - "yarn return" or "yarn returned" → getYarnReturn
+          - "articles for order ORD-000001" or "articles by order ORD-000001" → getArticlesByOrder with orderNumber="ORD-000001"
+          - "article FC231" or "article ART001" → getArticleById with articleId="FC231" or "ART001"
+          - "yarn types" → getYarnTypes
+          - "yarn suppliers" → getYarnSuppliers
+          - "yarn colors" → getYarnColors
+          - "yarn blends" or "blends" → getYarnBlends
+          - "yarn boxes" → getYarnBoxes
+          - "yarn cones" → getYarnCones
+          - "categories" or "show me categories" → getCategories
+          - "storage slots" or "storage" → getStorageSlots
+          - "raw materials" or "show me raw materials" → getRawMaterials
+          - "processes" or "show me processes" → getProcesses
+          - "product attributes" or "attributes" → getProductAttributes
+          - "items" or "products list" or "list products" → getProductsList
+          - "stores" or "stores list" or "list stores" → getStoresList
+          - "stores in [city]" or "stores in mumbai" → getStoresList with city="mumbai"
+          - "active stores" or "stores active" → getStoresList with status="active"
+          - "inactive stores" or "stores inactive" → getStoresList with status="inactive"
+          - "stores in [city] active" or "active stores in [city]" → getStoresList with city="[city]" and status="active"
+          - "stores in mumbai active" → getStoresList with city="mumbai", status="active"
+          - "sales data" or "sales records" or "sales transactions" → getSalesData
+          - "sales in [city]" or "sales for [city]" → getSalesData with city parameter
+          - "sales for [product name]" or "sales of [product]" → getSalesData with productName parameter
+          - "sales for store [store name]" or "sales at [store]" → getSalesData with storeName parameter
+          - "sales from [date] to [date]" → getSalesData with dateFrom and dateTo parameters
+          - "production orders" → getProductionOrders
+          - "production dashboard" → getProductionDashboard
+          
+          CRITICAL: Do NOT use getProductAnalysis for yarn, machine, raw material, process, attribute, or blend queries. Use the specific actions above instead.`
         },
         {
           role: 'user',
@@ -126,17 +453,374 @@ const detectIntentWithAI = async (question) => {
  * @returns {Object|null} Intent object or null if no match
  */
 export const detectIntent = async (question) => {
-  // First try AI-powered detection
-  const aiIntent = await detectIntentWithAI(question);
-  if (aiIntent) {
-    return aiIntent;
-  }
-  
-  // Fallback to regex patterns if AI fails
   const normalizedQuestion = question.toLowerCase().trim();
   
-  // Intent patterns
+  // CRITICAL: Check regex patterns FIRST for yarn/machine/raw material/process/attribute queries
+  // This prevents AI from misclassifying these specific queries
+  const criticalKeywords = ['yarn', 'machine', 'raw material', 'process', 'attribute', 'blend', 'supplier', 'color', 'count size', 'types', 'category', 'categories', 'box', 'boxes', 'cone', 'cones', 'storage'];
+  const hasCriticalKeyword = criticalKeywords.some(keyword => normalizedQuestion.includes(keyword));
+  console.log(`[detectIntent] Question: "${normalizedQuestion}", Has critical keyword: ${hasCriticalKeyword}`);
+  
+  if (hasCriticalKeyword) {
+    // Check regex patterns first for critical keywords
+    const intents = [
+      // YARN PATTERNS (Highest Priority - Check First)
+      {
+        pattern: /yarn\s+purchase\s+orders?|yarn\s+po|purchase\s+orders?\s+(?:for\s+)?yarn/i,
+        action: 'getYarnPurchaseOrders',
+        extractParams: () => ({}),
+        description: 'Get yarn purchase orders'
+      },
+      {
+        pattern: /yarn\s+requisitions?|yarn\s+requests?|requisitions?\s+(?:for\s+)?yarn/i,
+        action: 'getYarnRequisitions',
+        extractParams: () => ({}),
+        description: 'Get yarn requisitions'
+      },
+      {
+        pattern: /yarn\s+issue|yarn\s+issued|issued\s+(?:yarn|cones?)/i,
+        action: 'getYarnIssue',
+        extractParams: (match, question) => {
+          // Extract order number - handle various formats:
+          // - "ORD-000001" or "ord-000001" (case insensitive)
+          // - "by order ord-000001" or "by order ORD-000001"
+          // - "order ORD-000001" or "order ord-000001"
+          // - Just "ORD-000001" or "ord-000001"
+          let orderNoMatch = question.match(/(?:by\s+)?order\s+(?:no|number)?\s*[:\-]?\s*(ord-?\d{6})/i) ||
+                            question.match(/(?:by\s+)?order\s+(?:no|number)?\s*[:\-]?\s*([A-Z0-9\-]+)/i) ||
+                            question.match(/(?:ORD-|ord-)?(\d{6})/i);
+          
+          let orderNumber = null;
+          if (orderNoMatch) {
+            // If we matched the full "ORD-000001" or "ord-000001" format
+            if (orderNoMatch[0] && orderNoMatch[0].toLowerCase().startsWith('ord')) {
+              // Normalize to uppercase ORD- format
+              const orderPart = orderNoMatch[0].replace(/^.*ord-?/i, '').replace(/\D/g, '');
+              if (orderPart.length === 6) {
+                orderNumber = `ORD-${orderPart}`;
+              } else {
+                orderNumber = orderNoMatch[0].toUpperCase();
+              }
+            } else if (orderNoMatch[1] && /^\d{6}$/.test(orderNoMatch[1])) {
+              // If we matched just the 6 digits
+              orderNumber = `ORD-${orderNoMatch[1]}`;
+            } else if (orderNoMatch[1] || orderNoMatch[0]) {
+              // Use the matched value as-is
+              orderNumber = (orderNoMatch[1] || orderNoMatch[0]).toUpperCase();
+            }
+          }
+          
+          return {
+            orderNumber: orderNumber
+          };
+        },
+        description: 'Get yarn issue records'
+      },
+      {
+        pattern: /yarn\s+return|yarn\s+returned|returned\s+(?:yarn|cones?)/i,
+        action: 'getYarnReturn',
+        extractParams: () => ({}),
+        description: 'Get yarn return records'
+      },
+      {
+        pattern: /yarn\s+transactions?|yarn\s+history|transactions?\s+(?:for\s+)?yarn/i,
+        action: 'getYarnTransactions',
+        extractParams: () => ({}),
+        description: 'Get yarn transactions'
+      },
+      {
+        pattern: /live\s+inventory|live\s+yarn\s+inventory/i,
+        action: 'getLiveInventory',
+        extractParams: () => ({}),
+        description: 'Get live inventory'
+      },
+      {
+        pattern: /recent\s+po\s+status|recent\s+purchase\s+order\s+status|po\s+status/i,
+        action: 'getRecentPOStatus',
+        extractParams: () => ({}),
+        description: 'Get recent PO status'
+      },
+      {
+        pattern: /yarn\s+inventory|yarn\s+stock|yarn\s+quantity|inventory\s+(?:of\s+)?yarn/i,
+        action: 'getYarnInventory',
+        extractParams: () => ({}),
+        description: 'Get yarn inventory'
+      },
+      {
+        pattern: /(?:master\s+catalog\s+)?items?|products?\s+list|list\s+products?|show\s+products?|all\s+products?/i,
+        action: 'getProductsList',
+        extractParams: () => ({}),
+        description: 'Get products list (Master Catalog Items)'
+      },
+      {
+        pattern: /yarn\s+catalog|show\s+yarn\s+catalog|list\s+yarn\s+catalog/i,
+        action: 'getYarnCatalog',
+        extractParams: () => ({}),
+        description: 'Get yarn catalog'
+      },
+      {
+        pattern: /yarn\s+types?|^types?$|list\s+yarn\s+types?|show\s+yarn\s+types?/i,
+        action: 'getYarnTypes',
+        extractParams: () => ({}),
+        description: 'Get yarn types'
+      },
+      {
+        pattern: /yarn\s+suppliers?|yarn\s+brands?|suppliers?|brands?/i,
+        action: 'getYarnSuppliers',
+        extractParams: () => ({}),
+        description: 'Get yarn suppliers/brands'
+      },
+      {
+        pattern: /yarn\s+count\s+sizes?|count\s+sizes?|yarn\s+count/i,
+        action: 'getYarnCountSizes',
+        extractParams: () => ({}),
+        description: 'Get yarn count sizes'
+      },
+      {
+        pattern: /yarn\s+colors?|colors?\s+(?:for\s+)?yarn/i,
+        action: 'getYarnColors',
+        extractParams: () => ({}),
+        description: 'Get yarn colors'
+      },
+      {
+        pattern: /yarn\s+blends?|blends?\s+(?:for\s+)?yarn|^blends?$/i,
+        action: 'getYarnBlends',
+        extractParams: () => ({}),
+        description: 'Get yarn blends'
+      },
+      {
+        pattern: /yarn\s+boxes?|boxes?\s+(?:for\s+)?yarn/i,
+        action: 'getYarnBoxes',
+        extractParams: () => ({}),
+        description: 'Get yarn boxes'
+      },
+      {
+        pattern: /yarn\s+cones?|cones?\s+(?:for\s+)?yarn/i,
+        action: 'getYarnCones',
+        extractParams: () => ({}),
+        description: 'Get yarn cones'
+      },
+      // MACHINE PATTERNS
+      {
+        pattern: /machines?\s+on\s+(?:floor\s+)?([a-zA-Z0-9\s]+)|(?:floor\s+)?([a-zA-Z0-9\s]+)\s+machines?/i,
+        action: 'getMachinesByFloor',
+        extractParams: (match) => ({ floor: (match[1] || match[2] || '').trim() }),
+        description: 'Get machines by floor'
+      },
+      {
+        pattern: /(active|idle|under\s+maintenance)\s+machines?|machines?\s+(active|idle|under\s+maintenance)/i,
+        action: 'getMachinesByStatus',
+        extractParams: (match) => ({
+          machineStatus: (match[1] || match[2] || '').replace(/under\s+maintenance/i, 'Under Maintenance').replace(/^./, (c) => c.toUpperCase())
+        }),
+        description: 'Get machines by status'
+      },
+      {
+        pattern: /machine\s+statistics?|machine\s+stats?|how\s+many\s+machines/i,
+        action: 'getMachineStatistics',
+        extractParams: () => ({}),
+        description: 'Get machine statistics'
+      },
+      // RAW MATERIAL, PROCESS, PRODUCT ATTRIBUTE PATTERNS
+      {
+        pattern: /raw\s+materials?|show\s+raw\s+materials?|list\s+raw\s+materials?/i,
+        action: 'getRawMaterials',
+        extractParams: () => ({}),
+        description: 'Get raw materials'
+      },
+      {
+        pattern: /processes?|show\s+processes?|list\s+processes?/i,
+        action: 'getProcesses',
+        extractParams: () => ({}),
+        description: 'Get processes'
+      },
+      {
+        pattern: /product\s+attributes?|attributes?|show\s+attributes?|list\s+attributes?/i,
+        action: 'getProductAttributes',
+        extractParams: () => ({}),
+        description: 'Get product attributes'
+      },
+      {
+        pattern: /categories?|show\s+categories?|list\s+categories?/i,
+        action: 'getCategories',
+        extractParams: () => ({}),
+        description: 'Get categories'
+      },
+      {
+        pattern: /storage\s+slots?|storage|slots?/i,
+        action: 'getStorageSlots',
+        extractParams: () => ({}),
+        description: 'Get storage slots'
+      }
+    ];
+    
+    // Check critical patterns first
+    console.log(`[detectIntent] Checking ${intents.length} critical patterns for: "${normalizedQuestion}"`);
+    for (let i = 0; i < intents.length; i++) {
+      const intent = intents[i];
+      const match = normalizedQuestion.match(intent.pattern);
+      if (match) {
+        console.log(`[detectIntent] ✅ Pattern #${i} matched! Pattern: ${intent.pattern}, Action: ${intent.action}, Match: ${match[0]}`);
+        const params = intent.extractParams ? intent.extractParams(match, normalizedQuestion) : {};
+        if (params === null) {
+          console.log(`[detectIntent] ⚠️ Pattern matched but extractParams returned null, skipping`);
+          continue;
+        }
+        console.log(`[detectIntent] ✅ Returning intent: ${intent.action} for "${normalizedQuestion}"`);
+        return {
+          action: intent.action,
+          params: params,
+          description: intent.description,
+          confidence: 0.9
+        };
+      }
+    }
+    // If critical keyword found but no pattern matched, log and continue to full regex patterns below
+    console.log(`[detectIntent] ⚠️ Critical keyword "${normalizedQuestion}" found but NO pattern matched! Checking full regex patterns...`);
+  }
+  
+  // Then try AI-powered detection for other queries (only if no critical keyword)
+  if (!hasCriticalKeyword) {
+    const aiIntent = await detectIntentWithAI(question);
+    if (aiIntent) {
+      console.log(`[detectIntent] AI detected intent: ${aiIntent.action} for "${normalizedQuestion}"`);
+      return aiIntent;
+    }
+  } else {
+    console.log(`[detectIntent] Skipping AI detection for critical keyword query: "${normalizedQuestion}"`);
+  }
+  
+  // Fallback to regex patterns if AI fails or was rejected
+  
+  // Intent patterns - ORDER MATTERS! More specific patterns first
   const intents = [
+    // YARN PATTERNS (Highest Priority - Check First)
+    {
+      pattern: /yarn\s+purchase\s+orders?|yarn\s+po|purchase\s+orders?\s+(?:for\s+)?yarn/i,
+      action: 'getYarnPurchaseOrders',
+      extractParams: () => ({}),
+      description: 'Get yarn purchase orders'
+    },
+    {
+      pattern: /yarn\s+requisitions?|yarn\s+requests?|requisitions?\s+(?:for\s+)?yarn/i,
+      action: 'getYarnRequisitions',
+      extractParams: () => ({}),
+      description: 'Get yarn requisitions'
+    },
+    {
+      pattern: /yarn\s+transactions?|yarn\s+history|transactions?\s+(?:for\s+)?yarn/i,
+      action: 'getYarnTransactions',
+      extractParams: () => ({}),
+      description: 'Get yarn transactions'
+    },
+    {
+      pattern: /live\s+inventory|live\s+yarn\s+inventory/i,
+      action: 'getLiveInventory',
+      extractParams: () => ({}),
+      description: 'Get live inventory'
+    },
+    {
+      pattern: /recent\s+po\s+status|recent\s+purchase\s+order\s+status|po\s+status/i,
+      action: 'getRecentPOStatus',
+      extractParams: () => ({}),
+      description: 'Get recent PO status'
+    },
+    {
+      pattern: /yarn\s+inventory|yarn\s+stock|yarn\s+quantity|inventory\s+(?:of\s+)?yarn/i,
+      action: 'getYarnInventory',
+      extractParams: () => ({}),
+      description: 'Get yarn inventory'
+    },
+    {
+      pattern: /yarn\s+catalog|show\s+yarn\s+catalog|list\s+yarn\s+catalog/i,
+      action: 'getYarnCatalog',
+      extractParams: () => ({}),
+      description: 'Get yarn catalog'
+    },
+    {
+      pattern: /^(yarn\s+types?|types?)$|yarn\s+types?|list\s+yarn\s+types?|show\s+yarn\s+types?/i,
+      action: 'getYarnTypes',
+      extractParams: () => ({}),
+      description: 'Get yarn types'
+    },
+    {
+      pattern: /yarn\s+suppliers?|yarn\s+brands?|suppliers?|brands?/i,
+      action: 'getYarnSuppliers',
+      extractParams: () => ({}),
+      description: 'Get yarn suppliers/brands'
+    },
+    {
+      pattern: /yarn\s+count\s+sizes?|count\s+sizes?|yarn\s+count/i,
+      action: 'getYarnCountSizes',
+      extractParams: () => ({}),
+      description: 'Get yarn count sizes'
+    },
+    {
+      pattern: /yarn\s+colors?|colors?\s+(?:for\s+)?yarn/i,
+      action: 'getYarnColors',
+      extractParams: () => ({}),
+      description: 'Get yarn colors'
+    },
+    {
+      pattern: /yarn\s+blends?|blends?\s+(?:for\s+)?yarn|^blends?$/i,
+      action: 'getYarnBlends',
+      extractParams: () => ({}),
+      description: 'Get yarn blends'
+    },
+    // MACHINE PATTERNS (High Priority)
+    {
+      pattern: /machines?\s+on\s+(?:floor\s+)?([a-zA-Z0-9\s]+)|(?:floor\s+)?([a-zA-Z0-9\s]+)\s+machines?/i,
+      action: 'getMachinesByFloor',
+      extractParams: (match) => ({ floor: (match[1] || match[2] || '').trim() }),
+      description: 'Get machines by floor'
+    },
+    {
+      pattern: /(active|idle|under\s+maintenance)\s+machines?|machines?\s+(active|idle|under\s+maintenance)/i,
+      action: 'getMachinesByStatus',
+      extractParams: (match) => ({ 
+        machineStatus: (match[1] || match[2] || '').replace(/under\s+maintenance/i, 'Under Maintenance').replace(/^./, (c) => c.toUpperCase())
+      }),
+      description: 'Get machines by status'
+    },
+    {
+      pattern: /machine\s+statistics?|machine\s+stats?|how\s+many\s+machines/i,
+      action: 'getMachineStatistics',
+      extractParams: () => ({}),
+      description: 'Get machine statistics'
+    },
+    // RAW MATERIAL, PROCESS, PRODUCT ATTRIBUTE PATTERNS (High Priority)
+    {
+      pattern: /raw\s+materials?|show\s+raw\s+materials?|list\s+raw\s+materials?/i,
+      action: 'getRawMaterials',
+      extractParams: () => ({}),
+      description: 'Get raw materials'
+    },
+    {
+      pattern: /processes?|show\s+processes?|list\s+processes?/i,
+      action: 'getProcesses',
+      extractParams: () => ({}),
+      description: 'Get processes'
+    },
+    {
+      pattern: /product\s+attributes?|attributes?|show\s+attributes?|list\s+attributes?/i,
+      action: 'getProductAttributes',
+      extractParams: () => ({}),
+      description: 'Get product attributes'
+    },
+    // PRODUCTION PATTERNS
+    {
+      pattern: /production\s+dashboard|production\s+overview|production\s+stats/i,
+      action: 'getProductionDashboard',
+      extractParams: () => ({}),
+      description: 'Get production dashboard'
+    },
+    {
+      pattern: /production\s+orders?|production\s+list/i,
+      action: 'getProductionOrders',
+      extractParams: () => ({}),
+      description: 'Get production orders'
+    },
+    // PRODUCT PATTERNS (Lower Priority - Check After Yarn/Machine)
     {
       pattern: /top\s+products\s+(?:in\s+)?([a-zA-Z\s,]+)/i,
       action: 'getTopProductsInCity',
@@ -150,7 +834,7 @@ export const detectIntent = async (question) => {
       description: 'Get top products across all stores'
     },
     {
-      pattern: /how\s+many\s+products|product\s+count|total\s+products/i,
+      pattern: /(?:how\s+many\s+)?products?\s+(?:do\s+we\s+have|count|total)|product\s+count|total\s+products/i,
       action: 'getProductCount',
       extractParams: () => ({}),
       description: 'Get total product count'
@@ -204,8 +888,8 @@ export const detectIntent = async (question) => {
       description: 'Get top stores by performance'
     },
     {
-      pattern: /brand\s+performance|brand\s+data|brand\s+analysis/i,
-      action: 'getAnalyticsDashboard',
+      pattern: /brand\s+performance|brand\s+data|brand\s+analysis|show\s+me\s+brand/i,
+      action: 'getBrandPerformance',
       extractParams: () => ({}),
       description: 'Get brand performance analysis'
     },
@@ -225,11 +909,33 @@ export const detectIntent = async (question) => {
       description: 'Get system capabilities and use cases'
     },
     {
+      pattern: /^article\s+[a-z0-9]+|article\s+[a-z0-9]+\s*$/i,
+      action: 'getArticleById',
+      extractParams: (match, question) => {
+        // Extract article ID or article number
+        const articleMatch = question.match(/article\s+([a-z0-9]+)/i);
+        return {
+          articleId: articleMatch ? articleMatch[1] : null
+        };
+      },
+      description: 'Get article by ID or article number'
+    },
+    {
       pattern: /(?:give\s+me\s+)?([^?]+?)\s+analysis|analyze\s+([^?]+?)/i,
       action: 'getProductAnalysis',
-      extractParams: (match) => ({ 
-        productName: (match[1] || match[2]).trim()
-      }),
+      extractParams: (match, question) => {
+        const name = (match[1] || match[2] || '').trim().toLowerCase();
+        const lowerQuestion = (question || '').toLowerCase();
+        // Skip if it's yarn, machine, production, order, raw material, process, attribute, blend, or article related
+        const skipKeywords = ['yarn', 'machine', 'production', 'order', 'raw material', 'process', 'attribute', 'blend', 'blends', 'types', 'suppliers', 'colors', 'count size', 'count sizes', 'article'];
+        const hasSkipKeyword = skipKeywords.some(keyword => 
+          name.includes(keyword) || lowerQuestion.includes(keyword)
+        );
+        if (hasSkipKeyword) {
+          return null; // Return null to skip this pattern
+        }
+        return { productName: (match[1] || match[2]).trim() };
+      },
       description: 'Get detailed product analysis by name'
     },
     {
@@ -239,6 +945,146 @@ export const detectIntent = async (question) => {
         storeName: match[1].trim()
       }),
       description: 'Get store analysis by store name with context'
+    },
+    // Machine patterns
+    {
+      pattern: /machine\s+statistics?|machine\s+stats?|how\s+many\s+machines/i,
+      action: 'getMachineStatistics',
+      extractParams: () => ({}),
+      description: 'Get machine statistics and counts'
+    },
+    {
+      pattern: /(?:machines?\s+)?(?:on|in|at)\s+(?:floor\s+)?([a-zA-Z0-9\s]+)/i,
+      action: 'getMachinesByFloor',
+      extractParams: (match) => ({ floor: match[1].trim() }),
+      description: 'Get machines by floor'
+    },
+    {
+      pattern: /(active|idle|under\s+maintenance)\s+machines?|machines?\s+(active|idle|under\s+maintenance)/i,
+      action: 'getMachinesByStatus',
+      extractParams: (match) => ({ 
+        machineStatus: match[1] || match[2] 
+      }),
+      description: 'Get machines by status'
+    },
+    // Yarn patterns
+    {
+      pattern: /yarn\s+catalog|show\s+yarn|list\s+yarn/i,
+      action: 'getYarnCatalog',
+      extractParams: () => ({}),
+      description: 'Get yarn catalog'
+    },
+    {
+      pattern: /live\s+inventory|live\s+yarn\s+inventory/i,
+      action: 'getLiveInventory',
+      extractParams: () => ({}),
+      description: 'Get live inventory'
+    },
+    {
+      pattern: /recent\s+po\s+status|recent\s+purchase\s+order\s+status|po\s+status/i,
+      action: 'getRecentPOStatus',
+      extractParams: () => ({}),
+      description: 'Get recent PO status'
+    },
+    {
+      pattern: /yarn\s+inventory|yarn\s+stock|yarn\s+quantity/i,
+      action: 'getYarnInventory',
+      extractParams: () => ({}),
+      description: 'Get yarn inventory'
+    },
+    {
+      pattern: /yarn\s+transactions?|yarn\s+history/i,
+      action: 'getYarnTransactions',
+      extractParams: () => ({}),
+      description: 'Get yarn transactions'
+    },
+    {
+      pattern: /yarn\s+requisitions?|yarn\s+requests?/i,
+      action: 'getYarnRequisitions',
+      extractParams: () => ({}),
+      description: 'Get yarn requisitions'
+    },
+    {
+      pattern: /yarn\s+purchase\s+orders?|yarn\s+po/i,
+      action: 'getYarnPurchaseOrders',
+      extractParams: () => ({}),
+      description: 'Get yarn purchase orders'
+    },
+    // Production patterns - articles by order should come before generic orders
+    {
+      pattern: /articles?\s+(?:for|in|by)\s+order|order\s+(?:no|number)?\s*[:\-]?\s*(?:ord-?\d+|ord-?[a-z0-9]+)\s+articles?/i,
+      action: 'getArticlesByOrder',
+      extractParams: (match, question) => {
+        // Extract order number - more flexible matching
+        let orderNoMatch = question.match(/articles?\s+(?:for|in|by)\s+order\s+(?:no|number)?\s*[:\-]?\s*(ord-?\d+)/i) ||
+                          question.match(/articles?\s+(?:for|in|by)\s+order\s+(?:no|number)?\s*[:\-]?\s*(ord-?[a-z0-9]+)/i) ||
+                          question.match(/order\s+(?:no|number)?\s*[:\-]?\s*(ord-?\d+)/i) ||
+                          question.match(/order\s+(?:no|number)?\s*[:\-]?\s*(ord-?[a-z0-9]+)/i);
+        
+        let orderNumber = null;
+        if (orderNoMatch) {
+          const matched = orderNoMatch[1] || orderNoMatch[0];
+          if (matched) {
+            // Normalize to uppercase and ensure ORD- prefix
+            const normalized = matched.toUpperCase().trim();
+            if (normalized.startsWith('ORD-')) {
+              // Extract digits and pad to 6 digits
+              const digits = normalized.replace(/^ORD-?/i, '').replace(/\D/g, '');
+              if (digits) {
+                orderNumber = `ORD-${digits.padStart(6, '0')}`;
+              } else {
+                orderNumber = normalized;
+              }
+            } else if (normalized.startsWith('ORD')) {
+              const digits = normalized.replace(/^ORD/i, '').replace(/\D/g, '');
+              if (digits) {
+                orderNumber = `ORD-${digits.padStart(6, '0')}`;
+              } else {
+                orderNumber = `ORD-${normalized}`;
+              }
+            } else if (/^\d+$/.test(normalized)) {
+              orderNumber = `ORD-${normalized.padStart(6, '0')}`;
+            } else {
+              orderNumber = normalized;
+            }
+          }
+        }
+        
+        return {
+          orderNumber: orderNumber
+        };
+      },
+      description: 'Get articles by order number'
+    },
+    {
+      pattern: /^article\s+[a-z0-9]+|article\s+[a-z0-9]+\s*$/i,
+      action: 'getArticleById',
+      extractParams: (match, question) => {
+        // Extract article ID or article number
+        const articleMatch = question.match(/article\s+([a-z0-9]+)/i);
+        return {
+          articleId: articleMatch ? articleMatch[1] : null
+        };
+      },
+      description: 'Get article by ID or article number'
+    },
+    {
+      pattern: /production\s+orders?|production\s+list/i,
+      action: 'getProductionOrders',
+      extractParams: () => ({}),
+      description: 'Get production orders'
+    },
+    {
+      pattern: /production\s+dashboard|production\s+overview|production\s+stats/i,
+      action: 'getProductionDashboard',
+      extractParams: () => ({}),
+      description: 'Get production dashboard'
+    },
+    {
+      pattern: /orders?\s+(?:list|status|details)/i,
+      action: 'getOrders',
+      extractParams: () => ({}),
+      description: 'Get orders'
     }
   ];
   
@@ -246,9 +1092,15 @@ export const detectIntent = async (question) => {
   for (const intent of intents) {
     const match = normalizedQuestion.match(intent.pattern);
     if (match) {
+      // Extract params - some extractParams functions may return null to skip
+      const params = intent.extractParams ? intent.extractParams(match, normalizedQuestion) : {};
+      if (params === null) {
+        // Skip this pattern if extractParams returns null
+        continue;
+      }
       return {
         action: intent.action,
-        params: intent.extractParams(match),
+        params: params,
         description: intent.description,
         confidence: 0.9
       };
@@ -447,141 +1299,261 @@ const AI_TOOL_STYLES = `
  */
 export const getTopProducts = async (city = null) => {
   try {
-    let filter = {};
+    console.log(`[getTopProducts] Called with city: ${city}`);
+    
+    // Build store filter
     let storeFilter = {};
+    let storeIds = [];
     
     if (city) {
-      storeFilter.city = { $regex: city, $options: 'i' };
+      const cityName = city.trim();
+      console.log(`[getTopProducts] Searching for stores in city: ${cityName}`);
+      storeFilter.city = { $regex: cityName, $options: 'i' };
+      
+      // Get stores in the city
+      const stores = await Store.find(storeFilter).select('_id storeName city').lean();
+      console.log(`[getTopProducts] Found ${stores.length} stores in ${cityName}`);
+      
+      if (stores.length === 0) {
+        // Try to find similar city names
+        const allCities = await Store.distinct('city');
+        const similarCities = allCities.filter(c => 
+          c && (c.toLowerCase().includes(cityName.toLowerCase()) || 
+          cityName.toLowerCase().includes(c.toLowerCase()))
+        ).slice(0, 5);
+        
+        let errorMsg = `No stores found in "${cityName}".`;
+        if (similarCities.length > 0) {
+          errorMsg += ` Did you mean: ${similarCities.join(', ')}?`;
+        } else {
+          errorMsg += ` Available cities include: ${allCities.slice(0, 10).join(', ')}${allCities.length > 10 ? '...' : ''}`;
+        }
+        return generateHTMLResponse('No Stores Found', errorMsg);
+      }
+      
+      storeIds = stores.map(store => store._id);
+      console.log(`[getTopProducts] Using ${storeIds.length} store IDs for filtering`);
     }
     
-    // Get stores based on filter
-    const stores = await Store.find(storeFilter).select('_id storeName city').lean();
-    if (stores.length === 0) {
-      return generateHTMLResponse('No stores found', 'No stores available for the specified criteria.');
+    // Build sales match filter
+    let salesMatchFilter = {};
+    if (storeIds.length > 0) {
+      salesMatchFilter.plant = { $in: storeIds };
+      console.log(`[getTopProducts] Filtering sales by ${storeIds.length} stores`);
     }
     
-    const storeIds = stores.map(store => store._id);
+    // Query top products directly from sales data with better product lookup
+    const topProducts = await Sales.aggregate([
+      { $match: salesMatchFilter },
+      {
+        $lookup: {
+          from: 'products',
+          localField: 'materialCode',
+          foreignField: '_id',
+          as: 'productData'
+        }
+      },
+      { $unwind: { path: '$productData', preserveNullAndEmptyArrays: true } },
+      {
+        $lookup: {
+          from: 'categories',
+          localField: 'productData.category',
+          foreignField: '_id',
+          as: 'categoryData'
+        }
+      },
+      {
+        $unwind: {
+          path: '$categoryData',
+          preserveNullAndEmptyArrays: true
+        }
+      },
+      {
+        $group: {
+          _id: '$materialCode',
+          productName: { 
+            $first: { 
+              $ifNull: [
+                '$productData.name', 
+                { $concat: ['Product ', { $toString: '$materialCode' }] }
+              ] 
+            } 
+          },
+          materialCodeId: { $first: '$materialCode' },
+          productCode: { $first: { $ifNull: ['$productData.softwareCode', '$productData.styleCode', 'N/A'] } },
+          styleCode: { $first: { $ifNull: ['$productData.styleCode', 'N/A'] } },
+          categoryName: { $first: { $ifNull: ['$categoryData.name', 'Uncategorized'] } },
+          totalQuantity: { $sum: '$quantity' },
+          totalNSV: { $sum: '$nsv' },
+          totalGSV: { $sum: '$gsv' },
+          totalDiscount: { $sum: '$discount' },
+          avgMRP: { $avg: '$mrp' },
+          recordCount: { $sum: 1 }
+        }
+      },
+      { $sort: { totalNSV: -1 } },
+      { $limit: 10 }
+    ]);
     
-    // Helper function to get top products from sales data
-    const getTopProductsFromSales = async (storeFilter = {}) => {
-      return await Sales.aggregate([
-        { $match: storeFilter },
-        {
-          $lookup: {
-            from: 'products',
-            localField: 'materialCode',
-            foreignField: '_id',
-            as: 'productData'
-          }
-        },
-        { $unwind: '$productData' },
-        {
-          $lookup: {
-            from: 'categories',
-            localField: 'productData.category',
-            foreignField: '_id',
-            as: 'categoryData'
-          }
-        },
-        {
-          $unwind: {
-            path: '$categoryData',
-            preserveNullAndEmptyArrays: true
-          }
-        },
-        {
-          $group: {
-            _id: '$materialCode',
-            productName: { $first: '$productData.name' },
-            productCode: { $first: '$productData.softwareCode' },
-            categoryName: { $first: { $ifNull: ['$categoryData.name', 'Unknown Category'] } },
-            totalQuantity: { $sum: '$quantity' },
-            totalNSV: { $sum: '$nsv' },
-            totalGSV: { $sum: '$gsv' },
-            totalDiscount: { $sum: '$discount' },
-            recordCount: { $sum: 1 }
-          }
-        },
-        { $sort: { totalNSV: -1 } },
-        { $limit: 10 }
-      ]);
-    };
-    
-    // Try to use dashboard service first
-    let productPerformance = null;
-    try {
-      productPerformance = await dashboardService.getAllProductsPerformance('month');
-      if (productPerformance && productPerformance.products && productPerformance.products.length > 0) {
-        // Filter by city if specified
-        if (city && storeIds.length > 0) {
-          const citySales = await getTopProductsFromSales({ plant: { $in: storeIds } });
-          if (citySales.length > 0) {
-            productPerformance = { products: citySales };
+    console.log(`[getTopProducts] Found ${topProducts.length} products`);
+    if (topProducts.length > 0) {
+      console.log(`[getTopProducts] Sample product:`, JSON.stringify(topProducts[0], null, 2));
+      
+      // Post-process: Try to find products that weren't found in the lookup
+      for (let product of topProducts) {
+        if (!product.productName || product.productName.startsWith('Product ')) {
+          // Try to find the product directly by ID
+          try {
+            const foundProduct = await Product.findById(product._id).select('name softwareCode styleCode category').lean();
+            if (foundProduct) {
+              product.productName = foundProduct.name;
+              product.productCode = foundProduct.softwareCode || foundProduct.styleCode || product.productCode;
+              product.styleCode = foundProduct.styleCode || product.styleCode;
+              
+              // Get category name
+              if (foundProduct.category) {
+                try {
+                  const category = await categoryService.getCategoryById(foundProduct.category);
+                  if (category && category.name) {
+                    product.categoryName = category.name;
+                  }
+                } catch (catErr) {
+                  console.log(`[getTopProducts] Could not find category for product ${product._id}`);
+                }
+              }
+              console.log(`[getTopProducts] Found product ${product._id}: ${product.productName}`);
+            }
+          } catch (err) {
+            console.log(`[getTopProducts] Could not find product ${product._id}:`, err.message);
           }
         }
       }
-    } catch (dashboardError) {
-      console.log('Dashboard service failed, falling back to direct query:', dashboardError.message);
     }
     
-    // Fallback to direct database query if dashboard service fails
-    if (!productPerformance || !productPerformance.products || productPerformance.products.length === 0) {
-      console.log('Using fallback direct query for top products');
-      
-      let matchFilter = {};
-      if (city && storeIds.length > 0) {
-        matchFilter.plant = { $in: storeIds };
+    if (topProducts.length === 0) {
+      let errorMsg = 'No sales transactions found for the specified criteria.';
+      if (city) {
+        errorMsg = `No sales data found for stores in "${city}".`;
+        // Re-check stores to provide helpful message
+        const stores = await Store.find({ city: { $regex: city.trim(), $options: 'i' } }).select('storeName city').limit(5).lean();
+        if (stores.length > 0) {
+          errorMsg += ` Found ${stores.length} store(s) in this city but no sales data.`;
+        }
       }
-      
-      const topProducts = await getTopProductsFromSales(matchFilter);
-      
-      if (topProducts.length === 0) {
-        return generateHTMLResponse('No sales data found', 'No sales transactions found for the specified criteria.');
-      }
-      
-      productPerformance = { products: topProducts };
+      return generateHTMLResponse('No Sales Data Found', errorMsg);
     }
     
-    const products = productPerformance.products || [];
+    // Calculate summary statistics
+    const totalNSV = topProducts.reduce((sum, p) => sum + (p.totalNSV || 0), 0);
+    const totalGSV = topProducts.reduce((sum, p) => sum + (p.totalGSV || 0), 0);
+    const totalQuantity = topProducts.reduce((sum, p) => sum + (p.totalQuantity || 0), 0);
+    const totalDiscount = topProducts.reduce((sum, p) => sum + (p.totalDiscount || 0), 0);
+    const totalOrders = topProducts.reduce((sum, p) => sum + (p.recordCount || 0), 0);
+    const avgOrderValue = totalOrders > 0 ? totalNSV / totalOrders : 0;
     
-    // Generate HTML table
+    // Get overall sales stats for the city
+    const overallStats = await Sales.aggregate([
+      { $match: salesMatchFilter },
+      {
+        $group: {
+          _id: null,
+          totalSalesNSV: { $sum: '$nsv' },
+          totalSalesGSV: { $sum: '$gsv' },
+          totalSalesQuantity: { $sum: '$quantity' },
+          totalSalesDiscount: { $sum: '$discount' },
+          totalSalesOrders: { $sum: 1 }
+        }
+      }
+    ]);
+    
+    const overall = overallStats.length > 0 ? overallStats[0] : {
+      totalSalesNSV: 0,
+      totalSalesGSV: 0,
+      totalSalesQuantity: 0,
+      totalSalesDiscount: 0,
+      totalSalesOrders: 0
+    };
+    
+    const stores = storeIds.length > 0 
+      ? await Store.find({ _id: { $in: storeIds } }).select('storeName city').lean()
+      : [];
+    
+    // Generate HTML with summary KPIs
     const html = AI_TOOL_STYLES + `
       <div class="ai-tool-response">
         <h3>🏆 Top Products ${city ? `in ${city}` : 'Across All Stores'}</h3>
         ${city ? `<div class="city-info"><p><strong>City:</strong> ${city}</p><p><strong>Stores:</strong> ${stores.length}</p></div>` : ''}
-        <div class="table-container">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Rank</th>
-                <th>Product Name</th>
-                <th>Code</th>
-                <th>Category</th>
-                <th>Quantity Sold</th>
-                <th>Total NSV (₹)</th>
-                <th>Total GSV (₹)</th>
-                <th>Discount (₹)</th>
-                <th>Orders</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${products.map((product, index) => `
-                <tr>
-                  <td>${index + 1}</td>
-                  <td>${product.productName || 'Unknown'}</td>
-                  <td>${product.productCode || 'N/A'}</td>
-                  <td>${product.categoryName || 'Unknown'}</td>
-                  <td>${product.totalQuantity.toLocaleString()}</td>
-                  <td>₹${product.totalNSV.toLocaleString()}</td>
-                  <td>₹${product.totalGSV.toLocaleString()}</td>
-                  <td>₹${product.totalDiscount.toLocaleString()}</td>
-                  <td>${product.recordCount}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Sales (NSV)</div>
+            <div class="kpi-value">₹${overall.totalSalesNSV.toLocaleString()}</div>
+            <div class="kpi-change">All Products</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Quantity</div>
+            <div class="kpi-value">${overall.totalSalesQuantity.toLocaleString()}</div>
+            <div class="kpi-change">Units Sold</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Orders</div>
+            <div class="kpi-value">${overall.totalSalesOrders.toLocaleString()}</div>
+            <div class="kpi-change">Transactions</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Average Order Value</div>
+            <div class="kpi-value">₹${(overall.totalSalesOrders > 0 ? overall.totalSalesNSV / overall.totalSalesOrders : 0).toFixed(2)}</div>
+            <div class="kpi-change">Per Transaction</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Top 10 Products Share</div>
+            <div class="kpi-value">${overall.totalSalesNSV > 0 ? ((totalNSV / overall.totalSalesNSV) * 100).toFixed(1) : 0}%</div>
+            <div class="kpi-change">Of Total NSV</div>
+          </div>
         </div>
-        <p class="summary">Found ${products.length} top performing products ${city ? `in ${city}` : 'across all stores'}.</p>
+        
+        <div class="chart-container">
+          <h4>📊 Top 10 Products</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Product Name</th>
+                  <th>Code</th>
+                  <th>Category</th>
+                  <th>Quantity Sold</th>
+                  <th>Total NSV (₹)</th>
+                  <th>Total GSV (₹)</th>
+                  <th>Discount (₹)</th>
+                  <th>Avg MRP (₹)</th>
+                  <th>Orders</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${topProducts.map((product, index) => `
+                  <tr>
+                    <td>${index + 1}</td>
+                    <td>${product.productName || `Product ${product._id}`}</td>
+                    <td>${product.productCode || product.styleCode || 'N/A'}</td>
+                    <td>${product.categoryName || 'Uncategorized'}</td>
+                    <td>${(product.totalQuantity || 0).toLocaleString()}</td>
+                    <td>₹${(product.totalNSV || 0).toLocaleString()}</td>
+                    <td>₹${(product.totalGSV || 0).toLocaleString()}</td>
+                    <td>₹${(product.totalDiscount || 0).toLocaleString()}</td>
+                    <td>₹${(product.avgMRP || 0).toFixed(2)}</td>
+                    <td>${product.recordCount || 0}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">
+          Found ${topProducts.length} top performing products ${city ? `in ${city}` : 'across all stores'}. 
+          Top 10 products represent ${overall.totalSalesNSV > 0 ? ((totalNSV / overall.totalSalesNSV) * 100).toFixed(1) : 0}% of total sales (₹${totalNSV.toLocaleString()} of ₹${overall.totalSalesNSV.toLocaleString()}).
+        </p>
       </div>
     `;
     
@@ -633,6 +1605,218 @@ export const getProductCount = async () => {
   } catch (error) {
     console.error('Error in getProductCount:', error);
     return generateHTMLResponse('Error', `Failed to retrieve product count: ${error.message}`);
+  }
+};
+
+/**
+ * Get products list (Master Catalog Items)
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with products list
+ */
+export const getProductsList = async (params = {}) => {
+  try {
+    const { limit = 50, page = 1 } = params;
+    const currentPage = parseInt(page) || 1;
+    const pageLimit = parseInt(limit) || 50;
+    
+    const products = await productService.queryProducts({}, { 
+      limit: pageLimit,
+      page: currentPage
+    });
+    
+    if (!products.results || products.results.length === 0) {
+      return generateHTMLResponse('No Products Found', 'No products found in the system.');
+    }
+    
+    const totalCount = products.totalResults || products.results.length;
+    const totalPages = products.totalPages || Math.ceil(totalCount / pageLimit);
+    const activeCount = products.results.filter(p => p.status === 'active' || p.status === 'Active').length;
+    const inactiveCount = products.results.filter(p => p.status === 'inactive' || p.status === 'Inactive').length;
+    const categories = [...new Set(products.results.map(p => p.category?.name || p.category).filter(Boolean))];
+    
+    const paginationHTML = generatePaginationHTML(currentPage, totalPages, totalCount, 'products');
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📦 Master Catalog Items</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Products</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Products</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Categories</div>
+            <div class="kpi-value">${categories.length}</div>
+            <div class="kpi-change">Unique Categories</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Products List ${totalPages > 1 ? `(Page ${currentPage} of ${totalPages})` : ''}</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Style Code</th>
+                  <th>Internal Code</th>
+                  <th>Category</th>
+                  <th>Factory Code</th>
+                  <th>Created At</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${products.results.map((product) => `
+                  <tr>
+                    <td>${product.name || 'N/A'}</td>
+                    <td>${product.styleCode || 'N/A'}</td>
+                    <td>${product.internalCode || 'N/A'}</td>
+                    <td>${product.category?.name || product.category || 'N/A'}</td>
+                    <td>${product.factoryCode || 'N/A'}</td>
+                    <td>${product.createdAt ? new Date(product.createdAt).toLocaleDateString() : 'N/A'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        ${paginationHTML}
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} products${totalPages > 1 ? ` (showing page ${currentPage} of ${totalPages}, ${products.results.length} items per page)` : ''} across ${categories.length} categories with ${activeCount} active items.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getProductsList:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve products list: ${error.message}`);
+  }
+};
+
+/**
+ * Get stores list
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with stores list
+ */
+export const getStoresList = async (params = {}) => {
+  try {
+    const { limit = 50, page = 1, city, status } = params;
+    const currentPage = parseInt(page) || 1;
+    const pageLimit = parseInt(limit) || 50;
+    
+    // Build filter object
+    const filter = {};
+    if (city) {
+      filter.city = { $regex: city, $options: 'i' };
+    }
+    if (status !== undefined && status !== null) {
+      // Handle status: 'active', 'inactive', true, false, 'true', 'false'
+      if (status === 'active' || status === true || status === 'true') {
+        filter.isActive = true;
+      } else if (status === 'inactive' || status === false || status === 'false') {
+        filter.isActive = false;
+      }
+    }
+    
+    const stores = await storeService.queryStores(filter, { 
+      limit: pageLimit,
+      page: currentPage
+    });
+    
+    if (!stores.results || stores.results.length === 0) {
+      return generateHTMLResponse('No Stores Found', 'No stores found in the system.');
+    }
+    
+    const totalCount = stores.totalResults || stores.results.length;
+    const totalPages = stores.totalPages || Math.ceil(totalCount / pageLimit);
+    const activeCount = stores.results.filter(s => s.isActive === true).length;
+    const inactiveCount = stores.results.filter(s => s.isActive === false).length;
+    const cities = [...new Set(stores.results.map(s => s.city).filter(Boolean))];
+    
+    const paginationHTML = generatePaginationHTML(currentPage, totalPages, totalCount, 'stores');
+    
+    const filterInfo = [];
+    if (city) filterInfo.push(`City: ${city}`);
+    if (status !== undefined && status !== null) {
+      const statusText = (status === 'active' || status === true || status === 'true') ? 'Active' : 'Inactive';
+      filterInfo.push(`Status: ${statusText}`);
+    }
+    const filterText = filterInfo.length > 0 ? ` (Filtered: ${filterInfo.join(', ')})` : '';
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🏪 Stores List${filterText}</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Stores</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">${filterInfo.length > 0 ? 'Filtered Results' : 'In System'}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Stores</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Cities</div>
+            <div class="kpi-value">${cities.length}</div>
+            <div class="kpi-change">Unique Cities</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Stores List ${totalPages > 1 ? `(Page ${currentPage} of ${totalPages})` : ''}</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Store ID</th>
+                  <th>Store Name</th>
+                  <th>City</th>
+                  <th>Address</th>
+                  <th>Contact Person</th>
+                  <th>Contact Email</th>
+                  <th>Contact Phone</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${stores.results.map((store) => `
+                  <tr>
+                    <td>${store.storeId || 'N/A'}</td>
+                    <td>${store.storeName || 'N/A'}</td>
+                    <td>${store.city || 'N/A'}</td>
+                    <td>${store.addressLine1 || 'N/A'}${store.addressLine2 ? `, ${store.addressLine2}` : ''}</td>
+                    <td>${store.contactPerson || 'N/A'}</td>
+                    <td>${store.contactEmail || 'N/A'}</td>
+                    <td>${store.contactPhone || 'N/A'}</td>
+                    <td>${store.isActive ? '<span style="color: #10b981;">Active</span>' : '<span style="color: #ef4444;">Inactive</span>'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        ${paginationHTML}
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} stores${filterText ? ` matching filters` : ''}${totalPages > 1 ? ` (showing page ${currentPage} of ${totalPages}, ${stores.results.length} items per page)` : ''}${cities.length > 0 ? ` across ${cities.length} cities` : ''}${activeCount > 0 ? ` with ${activeCount} active stores` : ''}.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getStoresList:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve stores list: ${error.message}`);
   }
 };
 
@@ -774,8 +1958,114 @@ export const getSalesReport = async (params = {}) => {
       city, 
       category, 
       limit,
+      period,
       groupBy = 'product'
     } = params;
+    
+    // Set default date range if not provided (last 30 days)
+    let startDate = dateFrom ? new Date(dateFrom) : null;
+    let endDate = dateTo ? new Date(dateTo) : null;
+    
+    // Handle period parameter if provided
+    if (period && !dateFrom && !dateTo) {
+      const now = new Date();
+      endDate = new Date(now);
+      
+      switch (period.toLowerCase()) {
+        case 'today':
+          startDate = new Date(now);
+          startDate.setHours(0, 0, 0, 0);
+          endDate.setHours(23, 59, 59, 999);
+          break;
+        case 'yesterday':
+          startDate = new Date(now);
+          startDate.setDate(startDate.getDate() - 1);
+          startDate.setHours(0, 0, 0, 0);
+          endDate = new Date(startDate);
+          endDate.setHours(23, 59, 59, 999);
+          break;
+        case 'lastweek':
+        case 'last week':
+          startDate = new Date(now);
+          startDate.setDate(startDate.getDate() - 7);
+          break;
+        case 'lastmonth':
+        case 'last month':
+          startDate = new Date(now);
+          startDate.setMonth(startDate.getMonth() - 1);
+          break;
+        case 'last30days':
+        case 'last 30 days':
+        default:
+          startDate = new Date(now);
+          startDate.setDate(startDate.getDate() - 30);
+          break;
+      }
+    } else if (!startDate && !endDate) {
+      // Default to actual data range from database if no date range specified
+      // Get the actual date range of sales data
+      const dateRange = await Sales.aggregate([
+        {
+          $group: {
+            _id: null,
+            minDate: { $min: '$date' },
+            maxDate: { $max: '$date' }
+          }
+        }
+      ]);
+      
+      if (dateRange.length > 0 && dateRange[0].minDate && dateRange[0].maxDate) {
+        // Use actual data range
+        endDate = new Date(dateRange[0].maxDate);
+        startDate = new Date(dateRange[0].minDate);
+        console.log(`[getSalesReport] Using actual data range: ${startDate.toLocaleDateString()} to ${endDate.toLocaleDateString()}`);
+      } else {
+        // Fallback to last 30 days from today
+        const now = new Date();
+        endDate = new Date(now);
+        startDate = new Date(now);
+        startDate.setDate(startDate.getDate() - 30);
+      }
+    } else if (!startDate) {
+      // If only end date provided, go back 30 days
+      startDate = new Date(endDate);
+      startDate.setDate(startDate.getDate() - 30);
+    } else if (!endDate) {
+      // If only start date provided, use the latest date in database or today (whichever is earlier)
+      const latestDate = await Sales.findOne().sort({ date: -1 }).select('date').lean();
+      if (latestDate && latestDate.date) {
+        endDate = new Date(latestDate.date);
+      } else {
+        endDate = new Date();
+      }
+    }
+    
+    // Ensure dates are valid and not beyond actual data
+    const actualDateRange = await Sales.aggregate([
+      {
+        $group: {
+          _id: null,
+          minDate: { $min: '$date' },
+          maxDate: { $max: '$date' }
+        }
+      }
+    ]);
+    
+    if (actualDateRange.length > 0 && actualDateRange[0].maxDate) {
+      const maxDataDate = new Date(actualDateRange[0].maxDate);
+      if (endDate > maxDataDate) {
+        endDate = new Date(maxDataDate);
+      }
+      if (startDate > maxDataDate) {
+        startDate = new Date(actualDateRange[0].minDate || maxDataDate);
+      }
+    }
+    
+    // Ensure start date doesn't exceed end date
+    if (startDate > endDate) {
+      startDate = new Date(endDate);
+      startDate.setDate(startDate.getDate() - 30);
+    }
     
     // Set default limit if not provided or invalid
     const reportLimit = parseInt(limit) || 20;
@@ -785,24 +2075,75 @@ export const getSalesReport = async (params = {}) => {
     let storeFilter = {};
     
     if (city) {
-      storeFilter.city = { $regex: city, $options: 'i' };
-    }
-    
-    if (dateFrom || dateTo) {
-      filter.dateFrom = dateFrom;
-      filter.dateTo = dateTo;
+      const cityName = city.trim();
+      storeFilter.city = { $regex: cityName, $options: 'i' };
+      console.log(`[getSalesReport] Filtering by city: ${cityName}`);
     }
     
     // Get stores if city filter is applied
     let storeIds = null;
     if (Object.keys(storeFilter).length > 0) {
-      const stores = await Store.find(storeFilter).select('_id').lean();
+      const stores = await Store.find(storeFilter).select('_id storeName city').lean();
+      console.log(`[getSalesReport] Found ${stores.length} stores matching city filter`);
       if (stores.length === 0) {
-        return generateHTMLResponse('No Stores Found', `No stores found matching the criteria.`);
+        // Try to find similar city names
+        const allCities = await Store.distinct('city');
+        const similarCities = allCities.filter(c => 
+          c && (c.toLowerCase().includes(city.trim().toLowerCase()) || 
+          city.trim().toLowerCase().includes(c.toLowerCase()))
+        ).slice(0, 5);
+        
+        let errorMsg = `No stores found in "${city}".`;
+        if (similarCities.length > 0) {
+          errorMsg += ` Did you mean: ${similarCities.join(', ')}?`;
+        }
+        return generateHTMLResponse('No Stores Found', errorMsg);
       }
       storeIds = stores.map(store => store._id);
-      filter.storeId = storeIds[0]; // For analytics service
+      console.log(`[getSalesReport] Using ${storeIds.length} store IDs for filtering`);
     }
+    
+    // Build base match filter for sales data
+    const baseMatch = {
+      date: {
+        $gte: startDate,
+        $lte: endDate
+      }
+    };
+    
+    if (storeIds && storeIds.length > 0) {
+      baseMatch.plant = { $in: storeIds };
+      console.log(`[getSalesReport] Filtering sales by ${storeIds.length} stores`);
+    }
+    
+    console.log(`[getSalesReport] Date range: ${startDate.toLocaleDateString()} to ${endDate.toLocaleDateString()}`);
+    
+    // Get summary KPIs first
+    const summaryKPIs = await Sales.aggregate([
+      { $match: baseMatch },
+      {
+        $group: {
+          _id: null,
+          totalQuantity: { $sum: '$quantity' },
+          totalNSV: { $sum: '$nsv' },
+          totalGSV: { $sum: '$gsv' },
+          totalDiscount: { $sum: '$discount' },
+          totalTax: { $sum: '$totalTax' },
+          totalOrders: { $sum: 1 },
+          avgOrderValue: { $avg: '$nsv' }
+        }
+      }
+    ]);
+    
+    const summary = summaryKPIs.length > 0 ? summaryKPIs[0] : {
+      totalQuantity: 0,
+      totalNSV: 0,
+      totalGSV: 0,
+      totalDiscount: 0,
+      totalTax: 0,
+      totalOrders: 0,
+      avgOrderValue: 0
+    };
     
     let reportData = null;
     let columns = [];
@@ -811,18 +2152,8 @@ export const getSalesReport = async (params = {}) => {
     // Use direct database queries instead of analytics service
     if (groupBy === 'product') {
       // Get product performance data directly
-      const productMatch = {};
-      if (storeIds && storeIds.length > 0) {
-        productMatch.plant = { $in: storeIds };
-      }
-      if (filter.dateFrom || filter.dateTo) {
-        productMatch.date = {};
-        if (filter.dateFrom) productMatch.date.$gte = new Date(filter.dateFrom);
-        if (filter.dateTo) productMatch.date.$lte = new Date(filter.dateTo);
-      }
-      
       reportData = await Sales.aggregate([
-        { $match: productMatch },
+        { $match: baseMatch },
         {
           $lookup: {
             from: 'products',
@@ -878,15 +2209,8 @@ export const getSalesReport = async (params = {}) => {
       
     } else if (groupBy === 'store') {
       // Get store performance data directly
-      const storeMatch = {};
-      if (filter.dateFrom || filter.dateTo) {
-        storeMatch.date = {};
-        if (filter.dateFrom) storeMatch.date.$gte = new Date(filter.dateFrom);
-        if (filter.dateTo) storeMatch.date.$lte = new Date(filter.dateTo);
-      }
-      
       reportData = await Sales.aggregate([
-        { $match: storeMatch },
+        { $match: baseMatch },
         {
           $lookup: {
             from: 'stores',
@@ -930,15 +2254,8 @@ export const getSalesReport = async (params = {}) => {
       
     } else if (groupBy === 'date') {
       // Get time-based sales trends directly
-      const dateMatch = {};
-      if (filter.dateFrom || filter.dateTo) {
-        dateMatch.date = {};
-        if (filter.dateFrom) dateMatch.date.$gte = new Date(filter.dateFrom);
-        if (filter.dateTo) dateMatch.date.$lte = new Date(filter.dateTo);
-      }
-      
       reportData = await Sales.aggregate([
-        { $match: dateMatch },
+        { $match: baseMatch },
         {
           $group: {
             _id: {
@@ -969,38 +2286,81 @@ export const getSalesReport = async (params = {}) => {
       ]);
     }
     
-    if (!reportData || reportData.length === 0) {
-      return generateHTMLResponse('No Sales Data', 'No sales data found matching the specified criteria.');
-    }
-    
-    // Generate table HTML
+    // Generate table HTML with summary KPIs
     const html = AI_TOOL_STYLES + `
       <div class="ai-tool-response">
         <h3>📊 Sales Report</h3>
-        <div class="report-info">
-          <p><strong>Grouped by:</strong> ${groupBy}</p>
-          ${city ? `<p><strong>City:</strong> ${city}</p>` : ''}
-          ${category ? `<p><strong>Category:</strong> ${category}</p>` : ''}
-          ${dateFrom || dateTo ? `<p><strong>Date Range:</strong> ${dateFrom || 'Start'} to ${dateTo || 'End'}</p>` : ''}
-          <p><strong>Results:</strong> ${reportData.length} records</p>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Sales (NSV)</div>
+            <div class="kpi-value">₹${(summary.totalNSV || 0).toLocaleString()}</div>
+            <div class="kpi-change">Net Sales Value</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Orders</div>
+            <div class="kpi-value">${(summary.totalOrders || 0).toLocaleString()}</div>
+            <div class="kpi-change">Transactions</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Quantity</div>
+            <div class="kpi-value">${(summary.totalQuantity || 0).toLocaleString()}</div>
+            <div class="kpi-change">Units Sold</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Discount</div>
+            <div class="kpi-value">₹${(summary.totalDiscount || 0).toLocaleString()}</div>
+            <div class="kpi-change">Discounts Applied</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Average Order Value</div>
+            <div class="kpi-value">₹${(summary.avgOrderValue || 0).toFixed(2)}</div>
+            <div class="kpi-change">Per Transaction</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total GSV</div>
+            <div class="kpi-value">₹${(summary.totalGSV || 0).toLocaleString()}</div>
+            <div class="kpi-change">Gross Sales Value</div>
+          </div>
         </div>
-        <div class="table-container">
-          <table class="data-table">
-            <thead>
-              <tr>
-                ${columns.map(col => `<th>${col}</th>`).join('')}
-              </tr>
-            </thead>
-            <tbody>
-              ${tableData.map(row => `
-                <tr>
-                  ${row.map(cell => `<td>${cell}</td>`).join('')}
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+        
+        <div class="chart-container">
+          <h4>📋 Sales Report Details</h4>
+          <div class="report-info" style="margin-bottom: 15px; padding: 10px; background: rgba(51, 65, 85, 0.5); border-radius: 6px;">
+            <p style="margin: 5px 0; color: #e2e8f0;"><strong>Grouped by:</strong> ${groupBy}</p>
+            ${city ? `<p style="margin: 5px 0; color: #e2e8f0;"><strong>City:</strong> ${city}</p>` : ''}
+            ${category ? `<p style="margin: 5px 0; color: #e2e8f0;"><strong>Category:</strong> ${category}</p>` : ''}
+            <p style="margin: 5px 0; color: #e2e8f0;"><strong>Date Range:</strong> ${startDate.toLocaleDateString()} to ${endDate.toLocaleDateString()}</p>
+            <p style="margin: 5px 0; color: #e2e8f0;"><strong>Results:</strong> ${reportData && reportData.length > 0 ? reportData.length : 0} records</p>
+          </div>
+          
+          ${reportData && reportData.length > 0 ? `
+            <div class="table-container">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    ${columns.map(col => `<th>${col}</th>`).join('')}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${tableData.map(row => `
+                    <tr>
+                      ${row.map(cell => `<td>${cell}</td>`).join('')}
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : `
+            <div style="padding: 20px; text-align: center; color: #94a3b8;">
+              <p>No sales data found for the specified criteria.</p>
+              <p style="font-size: 0.9em; margin-top: 10px;">Try adjusting the date range or filters.</p>
+            </div>
+          `}
         </div>
-        <p class="summary">Sales report generated successfully with ${reportData.length} records.</p>
+        
+        <p class="summary">Sales report generated for ${startDate.toLocaleDateString()} to ${endDate.toLocaleDateString()}${city ? ` in ${city}` : ''}${reportData && reportData.length > 0 ? ` with ${reportData.length} ${groupBy} records` : ''}.</p>
       </div>
     `;
     
@@ -1476,6 +2836,138 @@ export const getAnalyticsDashboard = async (params = {}) => {
 };
 
 /**
+ * Get brand performance data
+ * @param {Object} params - Parameters (dateFrom, dateTo)
+ * @returns {Promise<string>} HTML string with brand performance data
+ */
+export const getBrandPerformance = async (params = {}) => {
+  try {
+    const { dateFrom, dateTo } = params;
+    
+    const filter = {};
+    if (dateFrom) {
+      filter.dateFrom = dateFrom;
+    }
+    if (dateTo) {
+      filter.dateTo = dateTo;
+    }
+    
+    console.log(`[getBrandPerformance] Fetching brand performance with filter:`, filter);
+    
+    // Get brand performance data from analytics service
+    const brandPerformance = await analyticsService.getBrandPerformanceAnalysis(filter);
+    
+    if (!brandPerformance || brandPerformance.length === 0) {
+      return generateHTMLResponse('No Brand Data', 'No brand performance data found. Brands are tracked based on store brand information.');
+    }
+    
+    // Calculate summary statistics
+    const totalNSV = brandPerformance.reduce((sum, brand) => sum + (brand.totalNSV || 0), 0);
+    const totalGSV = brandPerformance.reduce((sum, brand) => sum + (brand.totalGSV || 0), 0);
+    const totalQuantity = brandPerformance.reduce((sum, brand) => sum + (brand.totalQuantity || 0), 0);
+    const totalDiscount = brandPerformance.reduce((sum, brand) => sum + (brand.totalDiscount || 0), 0);
+    const totalOrders = brandPerformance.reduce((sum, brand) => sum + (brand.recordCount || 0), 0);
+    
+    const filterInfo = [];
+    if (dateFrom && dateTo) {
+      filterInfo.push(`Date Range: ${new Date(dateFrom).toLocaleDateString()} to ${new Date(dateTo).toLocaleDateString()}`);
+    } else if (dateFrom) {
+      filterInfo.push(`From: ${new Date(dateFrom).toLocaleDateString()}`);
+    } else if (dateTo) {
+      filterInfo.push(`To: ${new Date(dateTo).toLocaleDateString()}`);
+    }
+    const filterText = filterInfo.length > 0 ? ` (${filterInfo.join(', ')})` : '';
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🏷️ Brand Performance${filterText}</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Brands</div>
+            <div class="kpi-value">${brandPerformance.length}</div>
+            <div class="kpi-change">Active Brands</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total NSV</div>
+            <div class="kpi-value">₹${totalNSV.toLocaleString()}</div>
+            <div class="kpi-change">Net Sales Value</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total GSV</div>
+            <div class="kpi-value">₹${totalGSV.toLocaleString()}</div>
+            <div class="kpi-change">Gross Sales Value</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Quantity</div>
+            <div class="kpi-value">${totalQuantity.toLocaleString()}</div>
+            <div class="kpi-change">Units Sold</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Orders</div>
+            <div class="kpi-value">${totalOrders.toLocaleString()}</div>
+            <div class="kpi-change">Transactions</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Discount</div>
+            <div class="kpi-value">₹${totalDiscount.toLocaleString()}</div>
+            <div class="kpi-change">Discount Applied</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📊 Brand Performance Ranking</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Brand Name</th>
+                  <th>Total Quantity</th>
+                  <th>Total NSV (₹)</th>
+                  <th>Total GSV (₹)</th>
+                  <th>Discount (₹)</th>
+                  <th>Orders</th>
+                  <th>Market Share</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${brandPerformance.map((brand, index) => {
+                  const marketShare = totalNSV > 0 ? ((brand.totalNSV / totalNSV) * 100).toFixed(2) : '0.00';
+                  return `
+                    <tr>
+                      <td>${index + 1}</td>
+                      <td><strong>${brand.brandName || 'Unknown Brand'}</strong></td>
+                      <td>${(brand.totalQuantity || 0).toLocaleString()}</td>
+                      <td>₹${(brand.totalNSV || 0).toLocaleString()}</td>
+                      <td>₹${(brand.totalGSV || 0).toLocaleString()}</td>
+                      <td>₹${(brand.totalDiscount || 0).toLocaleString()}</td>
+                      <td>${brand.recordCount || 0}</td>
+                      <td>${marketShare}%</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">
+          Found ${brandPerformance.length} brand(s) with sales data. 
+          Top brand: <strong>${brandPerformance[0]?.brandName || 'N/A'}</strong> with ₹${(brandPerformance[0]?.totalNSV || 0).toLocaleString()} NSV 
+          (${totalNSV > 0 ? ((brandPerformance[0]?.totalNSV / totalNSV) * 100).toFixed(1) : 0}% market share).
+        </p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getBrandPerformance:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve brand performance data: ${error.message}`);
+  }
+};
+
+/**
  * Get store performance analysis using analytics service
  * @param {Object} params - Store analysis parameters
  * @returns {Promise<string>} HTML string with store analysis
@@ -1720,6 +3212,226 @@ export const getProductForecast = async (params = {}) => {
  * Get system capabilities and use cases
  * @returns {Promise<string>} HTML string with capabilities
  */
+/**
+ * Get available commands list
+ * @returns {Promise<string>} HTML string with commands list
+ */
+export const getCommands = async () => {
+  const html = AI_TOOL_STYLES + `
+    <div class="ai-tool-response">
+      <h3>📋 Available Commands</h3>
+      
+      <div class="chart-container">
+        <h4>🔍 Search & Query Commands</h4>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Command</th>
+                <th>Description</th>
+                <th>Example</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>/commands</code> or <code>/help</code></td>
+                <td>Show this commands list</td>
+                <td><code>/commands</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn issue</code></td>
+                <td>Get yarn issue records</td>
+                <td><code>yarn issue</code> or <code>yarn issue ORD-000001</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn issue [order]</code></td>
+                <td>Search yarn issues by order number</td>
+                <td><code>yarn issue ORD-000001</code> or <code>yarn issue by order ORD-000001</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn catalog</code></td>
+                <td>Get yarn catalog</td>
+                <td><code>show yarn catalog</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn inventory</code></td>
+                <td>Get yarn inventory</td>
+                <td><code>yarn inventory</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn transactions</code></td>
+                <td>Get yarn transactions</td>
+                <td><code>yarn transactions</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn requisitions</code></td>
+                <td>Get yarn requisitions</td>
+                <td><code>yarn requisitions</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn purchase orders</code></td>
+                <td>Get yarn purchase orders</td>
+                <td><code>yarn purchase orders</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn types</code></td>
+                <td>Get yarn types</td>
+                <td><code>yarn types</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn suppliers</code></td>
+                <td>Get yarn suppliers/brands</td>
+                <td><code>yarn suppliers</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn colors</code></td>
+                <td>Get yarn colors</td>
+                <td><code>yarn colors</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn blends</code></td>
+                <td>Get yarn blends</td>
+                <td><code>yarn blends</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn count sizes</code></td>
+                <td>Get yarn count sizes</td>
+                <td><code>yarn count sizes</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn boxes</code></td>
+                <td>Get yarn boxes</td>
+                <td><code>yarn boxes</code></td>
+              </tr>
+              <tr>
+                <td><code>yarn cones</code></td>
+                <td>Get yarn cones</td>
+                <td><code>yarn cones</code></td>
+              </tr>
+              <tr>
+                <td><code>raw materials</code></td>
+                <td>Get raw materials</td>
+                <td><code>show raw materials</code></td>
+              </tr>
+              <tr>
+                <td><code>processes</code></td>
+                <td>Get processes</td>
+                <td><code>show processes</code></td>
+              </tr>
+              <tr>
+                <td><code>attributes</code></td>
+                <td>Get product attributes</td>
+                <td><code>show attributes</code></td>
+              </tr>
+              <tr>
+                <td><code>categories</code></td>
+                <td>Get categories</td>
+                <td><code>show categories</code></td>
+              </tr>
+              <tr>
+                <td><code>storage slots</code></td>
+                <td>Get storage slots</td>
+                <td><code>storage slots</code> or <code>storage slots page 2</code></td>
+              </tr>
+              <tr>
+                <td><code>items</code> or <code>products list</code></td>
+                <td>Get master catalog items</td>
+                <td><code>items</code> or <code>products list page 2</code></td>
+              </tr>
+              <tr>
+                <td><code>stores</code></td>
+                <td>Get stores list</td>
+                <td><code>stores</code> or <code>stores page 2</code></td>
+              </tr>
+              <tr>
+                <td><code>stores in [city]</code></td>
+                <td>Get stores filtered by city</td>
+                <td><code>stores in Mumbai</code> or <code>stores in Delhi</code></td>
+              </tr>
+              <tr>
+                <td><code>active stores</code> or <code>inactive stores</code></td>
+                <td>Get stores filtered by status</td>
+                <td><code>active stores</code> or <code>stores in Mumbai active</code></td>
+              </tr>
+              <tr>
+                <td><code>machine statistics</code></td>
+                <td>Get machine statistics</td>
+                <td><code>machine statistics</code></td>
+              </tr>
+              <tr>
+                <td><code>machines on [floor]</code></td>
+                <td>Get machines by floor</td>
+                <td><code>machines on Floor 1</code></td>
+              </tr>
+              <tr>
+                <td><code>active machines</code></td>
+                <td>Get machines by status</td>
+                <td><code>active machines</code></td>
+              </tr>
+              <tr>
+                <td><code>production orders</code></td>
+                <td>Get production orders</td>
+                <td><code>production orders</code></td>
+              </tr>
+              <tr>
+                <td><code>production dashboard</code></td>
+                <td>Get production dashboard</td>
+                <td><code>production dashboard</code></td>
+              </tr>
+              <tr>
+                <td><code>analytics dashboard</code></td>
+                <td>Get analytics dashboard</td>
+                <td><code>analytics dashboard</code> or <code>analytics for mumbai</code></td>
+              </tr>
+              <tr>
+                <td><code>sales report</code></td>
+                <td>Get sales report</td>
+                <td><code>sales report</code></td>
+              </tr>
+              <tr>
+                <td><code>sales data</code></td>
+                <td>Get sales data/transactions</td>
+                <td><code>sales data</code> or <code>sales data in Mumbai</code></td>
+              </tr>
+              <tr>
+                <td><code>top products</code></td>
+                <td>Get top products</td>
+                <td><code>top products</code> or <code>top 5 products in delhi</code></td>
+              </tr>
+              <tr>
+                <td><code>product count</code></td>
+                <td>Get total product count</td>
+                <td><code>how many products do we have</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      
+      <div class="chart-container">
+        <h4>💡 Tips</h4>
+        <div class="response-content">
+          <p><strong>• Pagination:</strong> For large datasets, use "page 2", "page 3", etc. (e.g., "storage slots page 2")</p>
+          <p><strong>• Search:</strong> You can search yarn issues by order number (e.g., "yarn issue ORD-000001") or order ID</p>
+          <p><strong>• Natural Language:</strong> Ask questions naturally - the AI understands various phrasings</p>
+          <p><strong>• Commands:</strong> Type <code>/</code> to see available commands</p>
+        </div>
+      </div>
+      
+      <p class="summary">Type <code>/commands</code> or <code>/help</code> anytime to see this list again!</p>
+    </div>
+  `;
+  
+  return {
+    type: 'ai_tool',
+    intent: {
+      action: 'getCommands',
+      description: 'Show available commands'
+    },
+    response: html
+  };
+};
+
 export const getCapabilities = async () => {
   const html = AI_TOOL_STYLES + `
     <div class="ai-tool-response">
@@ -1746,6 +3458,41 @@ export const getCapabilities = async () => {
           <div class="kpi-value">Real-time</div>
           <div class="kpi-change">Individual store analytics</div>
         </div>
+        <div class="kpi-item">
+          <div class="kpi-label">🏭 Machine Management</div>
+          <div class="kpi-value">Complete</div>
+          <div class="kpi-change">Machine statistics, status, floor-wise tracking</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">🧵 Yarn Management</div>
+          <div class="kpi-value">Complete</div>
+          <div class="kpi-change">Catalog, inventory, transactions, requisitions, types, suppliers, colors, blends, count sizes, boxes, cones</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">📦 Raw Materials</div>
+          <div class="kpi-value">Complete</div>
+          <div class="kpi-change">Raw material catalog and management</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">⚙️ Processes</div>
+          <div class="kpi-value">Complete</div>
+          <div class="kpi-change">Process management and tracking</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">📋 Attributes</div>
+          <div class="kpi-value">Complete</div>
+          <div class="kpi-change">Product attributes management</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">🏭 Production</div>
+          <div class="kpi-value">Available</div>
+          <div class="kpi-change">Production orders and dashboard</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">📋 Orders</div>
+          <div class="kpi-value">Available</div>
+          <div class="kpi-change">Order tracking and management</div>
+        </div>
       </div>
       
       <div class="chart-container">
@@ -1757,21 +3504,33 @@ export const getCapabilities = async () => {
           <p><strong>4. Product Insights:</strong> Analyze individual product performance across stores</p>
           <p><strong>5. Geographic Analysis:</strong> City-wise performance, regional trends</p>
           <p><strong>6. Inventory Optimization:</strong> Prevent stockouts, reduce excess inventory</p>
+          <p><strong>7. Machine Management:</strong> Track machine status, maintenance, floor-wise distribution</p>
+          <p><strong>8. Yarn Operations:</strong> Monitor yarn inventory, transactions, requisitions, purchase orders, boxes, cones</p>
+          <p><strong>9. Categories:</strong> Manage product categories and classifications</p>
+          <p><strong>10. Storage Management:</strong> Track storage slots and locations</p>
+          <p><strong>11. Production Tracking:</strong> Monitor production orders and dashboard metrics</p>
         </div>
       </div>
       
       <div class="chart-container">
         <h4>💡 How to Use</h4>
         <div class="response-content">
-          <p><strong>• Ask for reports:</strong> "Show me top products", "Generate sales report"</p>
-          <p><strong>• Analyze specific items:</strong> "Give me PE Mens Full Rib analysis"</p>
-          <p><strong>• Check store performance:</strong> "Show me store ABC data"</p>
-          <p><strong>• Get forecasts:</strong> "Next month sales forecast for Product X in Mumbai"</p>
-          <p><strong>• Compare performance:</strong> "Store performance analysis"</p>
+          <p><strong>• Sales & Analytics:</strong> "Show me top products", "Generate sales report", "Analytics for Mumbai"</p>
+          <p><strong>• Product Analysis:</strong> "Give me PE Mens Full Rib analysis", "Product count"</p>
+          <p><strong>• Store Performance:</strong> "Show me store ABC data", "Store performance analysis"</p>
+          <p><strong>• Forecasting:</strong> "Next month sales forecast for Product X in Mumbai"</p>
+          <p><strong>• Machines:</strong> "Show me machine statistics", "Machines on Floor 1", "Active machines"</p>
+          <p><strong>• Yarn:</strong> "Show me yarn catalog", "Yarn inventory", "Yarn transactions", "Yarn purchase orders", "Yarn types", "Yarn suppliers", "Yarn colors", "Yarn blends", "Yarn count sizes", "Yarn boxes", "Yarn cones"</p>
+          <p><strong>• Categories:</strong> "Show me categories", "List categories"</p>
+          <p><strong>• Storage:</strong> "Show me storage slots", "Storage"</p>
+          <p><strong>• Raw Materials:</strong> "Show me raw materials", "List raw materials"</p>
+          <p><strong>• Processes:</strong> "Show me processes", "List processes"</p>
+          <p><strong>• Attributes:</strong> "Show me product attributes", "List attributes"</p>
+          <p><strong>• Production:</strong> "Production orders", "Production dashboard"</p>
         </div>
       </div>
       
-      <p class="summary">Our AI-powered system provides comprehensive business intelligence for retail operations.</p>
+      <p class="summary">Our AI-powered system provides comprehensive business intelligence for retail operations, manufacturing, and supply chain management.</p>
     </div>
   `;
   
@@ -2112,6 +3871,3189 @@ export const getStoreAnalysisByName = async (params = {}) => {
 };
 
 /**
+ * Get machine statistics
+ * @returns {Promise<string>} HTML string with machine statistics
+ */
+export const getMachineStatistics = async () => {
+  try {
+    const machines = await machineService.queryMachines({}, { limit: 1000 });
+    
+    const totalMachines = machines.totalResults || 0;
+    const activeMachines = machines.results?.filter(m => m.status === 'Active').length || 0;
+    const maintenanceMachines = machines.results?.filter(m => m.status === 'Under Maintenance').length || 0;
+    const idleMachines = machines.results?.filter(m => m.status === 'Idle').length || 0;
+    
+    // Count machines by floor
+    const floorCounts = {};
+    machines.results?.forEach(machine => {
+      const floor = machine.floor || 'Unknown';
+      floorCounts[floor] = (floorCounts[floor] || 0) + 1;
+    });
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🏭 Machine Statistics</h3>
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Machines</div>
+            <div class="kpi-value">${totalMachines}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active</div>
+            <div class="kpi-value">${activeMachines}</div>
+            <div class="kpi-change positive">${totalMachines > 0 ? ((activeMachines / totalMachines) * 100).toFixed(1) : 0}%</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Under Maintenance</div>
+            <div class="kpi-value">${maintenanceMachines}</div>
+            <div class="kpi-change negative">${totalMachines > 0 ? ((maintenanceMachines / totalMachines) * 100).toFixed(1) : 0}%</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Idle</div>
+            <div class="kpi-value">${idleMachines}</div>
+            <div class="kpi-change">${totalMachines > 0 ? ((idleMachines / totalMachines) * 100).toFixed(1) : 0}%</div>
+          </div>
+        </div>
+        ${Object.keys(floorCounts).length > 0 ? `
+          <div class="chart-container">
+            <h4>📊 Machines by Floor</h4>
+            <div class="table-container">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Floor</th>
+                    <th>Machine Count</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Object.entries(floorCounts).map(([floor, count]) => `
+                    <tr>
+                      <td>${floor}</td>
+                      <td>${count}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ''}
+        <p class="summary">Total of ${totalMachines} machines in the system.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getMachineStatistics:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve machine statistics: ${error.message}`);
+  }
+};
+
+/**
+ * Get machines by status
+ * @param {Object} params - Parameters with machineStatus
+ * @returns {Promise<string>} HTML string with machines
+ */
+export const getMachinesByStatus = async (params = {}) => {
+  try {
+    const { machineStatus } = params;
+    
+    if (!machineStatus) {
+      return generateHTMLResponse('Status Required', 'Please specify machine status (Active, Under Maintenance, or Idle).');
+    }
+    
+    const machines = await machineService.queryMachines({ status: machineStatus }, { limit: 100 });
+    
+    if (!machines.results || machines.results.length === 0) {
+      return generateHTMLResponse('No Machines Found', `No machines found with status: ${machineStatus}`);
+    }
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🏭 Machines - ${machineStatus}</h3>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Machine Code</th>
+                <th>Machine Number</th>
+                <th>Model</th>
+                <th>Floor</th>
+                <th>Needle Size</th>
+                <th>Status</th>
+                <th>Capacity/Day</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${machines.results.map((machine) => `
+                <tr>
+                  <td>${machine.machineCode || 'N/A'}</td>
+                  <td>${machine.machineNumber || 'N/A'}</td>
+                  <td>${machine.model || 'N/A'}</td>
+                  <td>${machine.floor || 'N/A'}</td>
+                  <td>${machine.needleSize || 'N/A'}</td>
+                  <td>${machine.status || 'N/A'}</td>
+                  <td>${machine.capacityPerDay || 0}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <p class="summary">Found ${machines.results.length} machines with status: ${machineStatus}</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getMachinesByStatus:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve machines: ${error.message}`);
+  }
+};
+
+/**
+ * Get machines by floor
+ * @param {Object} params - Parameters with floor
+ * @returns {Promise<string>} HTML string with machines
+ */
+export const getMachinesByFloor = async (params = {}) => {
+  try {
+    const { floor } = params;
+    
+    if (!floor) {
+      return generateHTMLResponse('Floor Required', 'Please specify a floor name.');
+    }
+    
+    const machines = await machineService.queryMachines({ floor: { $regex: floor, $options: 'i' } }, { limit: 100 });
+    
+    if (!machines.results || machines.results.length === 0) {
+      return generateHTMLResponse('No Machines Found', `No machines found on floor: ${floor}`);
+    }
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🏭 Machines on ${floor}</h3>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Machine Code</th>
+                <th>Machine Number</th>
+                <th>Model</th>
+                <th>Status</th>
+                <th>Needle Size</th>
+                <th>Capacity/Day</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${machines.results.map((machine) => `
+                <tr>
+                  <td>${machine.machineCode || 'N/A'}</td>
+                  <td>${machine.machineNumber || 'N/A'}</td>
+                  <td>${machine.model || 'N/A'}</td>
+                  <td>${machine.status || 'N/A'}</td>
+                  <td>${machine.needleSize || 'N/A'}</td>
+                  <td>${machine.capacityPerDay || 0}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <p class="summary">Found ${machines.results.length} machines on ${floor}</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getMachinesByFloor:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve machines: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn catalog
+ * @param {Object} params - Parameters with optional yarnType filter
+ * @returns {Promise<string>} HTML string with yarn catalog
+ */
+export const getYarnCatalog = async (params = {}) => {
+  try {
+    const { yarnType, limit = 20 } = params;
+    
+    let filter = {};
+    if (yarnType) {
+      filter['yarnType.name'] = { $regex: yarnType, $options: 'i' };
+    }
+    
+    const yarnCatalogs = await yarnCatalogService.queryYarnCatalogs(filter, { limit: parseInt(limit) || 20 });
+    
+    if (!yarnCatalogs.results || yarnCatalogs.results.length === 0) {
+      return generateHTMLResponse('No Yarn Found', yarnType ? `No yarn found matching type: ${yarnType}` : 'No yarn catalog entries found.');
+    }
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🧵 Yarn Catalog${yarnType ? ` - ${yarnType}` : ''}</h3>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Yarn Name</th>
+                <th>Type</th>
+                <th>Subtype</th>
+                <th>Count Size</th>
+                <th>Blend</th>
+                <th>Color Family</th>
+                <th>Pantone Name</th>
+                <th>GST</th>
+                <th>Min Quantity</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${yarnCatalogs.results.map((yarn) => `
+                <tr>
+                  <td><strong>${yarn.yarnName || 'N/A'}</strong></td>
+                  <td>${yarn.yarnType?.name || 'N/A'}</td>
+                  <td>${yarn.yarnSubtype?.subtype || 'N/A'}</td>
+                  <td>${yarn.countSize?.name || 'N/A'}</td>
+                  <td>${yarn.blend?.name || yarn.blend?.blendName || 'N/A'}</td>
+                  <td>${yarn.colorFamily?.name || 'N/A'}</td>
+                  <td>${yarn.pantonName || 'N/A'}</td>
+                  <td>${yarn.gst !== undefined && yarn.gst !== null ? `${yarn.gst}%` : 'N/A'}</td>
+                  <td>${yarn.minQuantity !== undefined && yarn.minQuantity !== null ? yarn.minQuantity.toLocaleString() : 'N/A'}</td>
+                  <td><span style="background: ${yarn.status === 'active' ? '#d4edda' : yarn.status === 'inactive' ? '#f8d7da' : '#fff3cd'}; padding: 4px 8px; border-radius: 4px; font-weight: 500; text-transform: capitalize;">${yarn.status || 'N/A'}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <p class="summary">Found ${yarnCatalogs.results.length} yarn catalog entries${yarnCatalogs.totalResults > yarnCatalogs.results.length ? ` (showing ${yarnCatalogs.results.length} of ${yarnCatalogs.totalResults})` : ''}.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnCatalog:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve yarn catalog: ${error.message}`);
+  }
+};
+
+/**
+ * Get recent PO status (last 3-5 purchase orders)
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with recent PO status
+ */
+export const getRecentPOStatus = async (params = {}) => {
+  try {
+    const { limit = 3 } = params;
+    
+    // Get recent yarn requisitions with poSent: false (pending deliveries) - matching dashboard logic
+    const endDate = new Date();
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - 90); // Last 90 days
+    
+    console.log(`[getRecentPOStatus] Fetching pending requisitions from ${startDate.toISOString()} to ${endDate.toISOString()}`);
+    
+    // Fetch yarn requisitions with poSent: false (pending deliveries)
+    const requisitions = await yarnReqService.getYarnRequisitionList({
+      startDate: startDate.toISOString(),
+      endDate: endDate.toISOString(),
+      poSent: false, // Only pending deliveries (not yet sent as POs)
+    });
+    
+    console.log(`[getRecentPOStatus] Found ${requisitions?.length || 0} pending requisitions`);
+    
+    // Service returns an array
+    const requisitionsList = requisitions || [];
+    
+    // Sort by creation date descending and take the most recent
+    const recentRequisitions = requisitionsList
+      .sort((a, b) => {
+        const dateA = new Date(a.created || a.createdAt || 0);
+        const dateB = new Date(b.created || b.createdAt || 0);
+        return dateB - dateA;
+      })
+      .slice(0, parseInt(limit) || 3);
+    
+    if (recentRequisitions.length === 0) {
+      return generateHTMLResponse('No Recent PO Status', 'No pending purchase orders found.');
+    }
+    
+    // Transform requisitions to match dashboard format
+    const poWithTotals = recentRequisitions.map(req => {
+      // Calculate quantity needed (minQty - availableQty) - allow negative values
+      const quantity = (req.minQty || 0) - (req.availableQty || 0);
+      
+      // Generate PO number from requisition ID (matching dashboard logic)
+      const poNumber = `PO-${(req._id || req.id || '').toString().slice(-6)}`;
+      
+      // Expected date: 30 days from creation date (matching dashboard logic)
+      const expectedDate = req.created 
+        ? new Date(new Date(req.created).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+        : 'N/A';
+      
+      // Get yarn name
+      const yarnName = req.yarn?.yarnName || req.yarnName || 'N/A';
+      
+      return {
+        poNumber,
+        totalQuantity: quantity,
+        expectedDate,
+        supplier: 'Supplier', // Default as in dashboard
+        yarnName,
+        yarnDetails: yarnName,
+        yarnCount: 1,
+      };
+    });
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📋 Recent PO Status (${recentRequisitions.length})</h3>
+        <div class="chart-container">
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>PO Number</th>
+                  <th>Total Quantity (KG)</th>
+                  <th>Expected Date</th>
+                  <th>Supplier</th>
+                  <th>Yarn Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${poWithTotals.map((po) => `
+                  <tr>
+                    <td><strong>${po.poNumber || 'N/A'}</strong></td>
+                    <td>${po.totalQuantity.toLocaleString()} kg</td>
+                    <td>${po.expectedDate}</td>
+                    <td>${po.supplier || 'N/A'}</td>
+                    <td><span style="color: #6366f1; font-size: 0.875rem;">${po.yarnDetails}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p class="summary">Showing ${recentRequisitions.length} pending purchase orders (requisitions not yet sent as POs).</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getRecentPOStatus:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve recent PO status: ${error.message}`);
+  }
+};
+
+/**
+ * Get live inventory (inventory only, without PO status)
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with live inventory
+ */
+export const getLiveInventory = async (params = {}) => {
+  try {
+    const { yarnId, limit = 50 } = params;
+    
+    let filters = {};
+    if (yarnId) {
+      filters.yarn_id = yarnId;
+    }
+    
+    const inventories = await yarnInventoryService.queryYarnInventories(filters, { limit: parseInt(limit) || 50 });
+    
+    if (!inventories.results || inventories.results.length === 0) {
+      return generateHTMLResponse('No Inventory Found', 'No yarn inventory entries found.');
+    }
+    
+    // Calculate totals from the actual response structure
+    const totalNetWeight = inventories.results.reduce((sum, inv) => {
+      const lt = inv.longTermStorage?.netWeight || 0;
+      const st = inv.shortTermStorage?.netWeight || 0;
+      return sum + lt + st;
+    }, 0);
+    
+    const totalCones = inventories.results.reduce((sum, inv) => {
+      const lt = inv.longTermStorage?.numberOfCones || 0;
+      const st = inv.shortTermStorage?.numberOfCones || 0;
+      return sum + lt + st;
+    }, 0);
+    
+    const totalWeight = inventories.results.reduce((sum, inv) => {
+      const lt = inv.longTermStorage?.totalWeight || 0;
+      const st = inv.shortTermStorage?.totalWeight || 0;
+      return sum + lt + st;
+    }, 0);
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📦 Live Inventory (${inventories.results.length})</h3>
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Net Weight</div>
+            <div class="kpi-value">${totalNetWeight.toLocaleString()}</div>
+            <div class="kpi-change">kg</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Weight</div>
+            <div class="kpi-value">${totalWeight.toLocaleString()}</div>
+            <div class="kpi-change">kg</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Cones</div>
+            <div class="kpi-value">${totalCones.toLocaleString()}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Inventory Items</div>
+            <div class="kpi-value">${inventories.results.length}</div>
+          </div>
+        </div>
+        <div class="chart-container">
+          <h4>📋 Live Inventory</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Yarn Name</th>
+                  <th>Weight (kg)</th>
+                  <th>Cones (Long-term)</th>
+                  <th>Cones (Short-term)</th>
+                  <th>Blocked Qty</th>
+                  <th>Available Qty</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${inventories.results.slice(0, 20).map((inv) => {
+                  const lt = inv.longTermStorage || {};
+                  const st = inv.shortTermStorage || {};
+                  
+                  // Weight (kg) = totalWeight (sum of totalWeight from LTS and STS) - matching dashboard
+                  const weight = (lt.totalWeight || 0) + (st.totalWeight || 0);
+                  
+                  // Total Net Weight = sum of netWeight from LTS and STS (for available calculation)
+                  const totalNetWeight = (lt.netWeight || 0) + (st.netWeight || 0);
+                  
+                  // Blocked Qty = blockedNetWeight from inventory (can be negative) - matching dashboard
+                  const blockedQty = inv.blockedNetWeight || 0;
+                  
+                  // Available Qty = max(0, totalNetWeight - blockedQty) - matching dashboard logic
+                  const availableQty = Math.max(0, totalNetWeight - blockedQty);
+                  
+                  return `
+                  <tr>
+                    <td><strong>${inv.yarnName || 'N/A'}</strong></td>
+                    <td>${weight.toLocaleString()} kg</td>
+                    <td>${(lt.numberOfCones || 0).toLocaleString()}</td>
+                    <td>${(st.numberOfCones || 0).toLocaleString()}</td>
+                    <td><span style="color: #ea580c; font-weight: 500;">${blockedQty.toLocaleString()} kg</span></td>
+                    <td><span style="color: #16a34a; font-weight: 500;">${availableQty.toLocaleString()} kg</span></td>
+                    <td><span style="background: ${inv.inventoryStatus === 'in_stock' ? '#d4edda' : inv.inventoryStatus === 'low_stock' ? '#fff3cd' : '#f8d7da'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${inv.inventoryStatus ? inv.inventoryStatus.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'N/A'}</span></td>
+                  </tr>
+                `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p class="summary">Showing ${Math.min(inventories.results.length, 20)} of ${inventories.results.length} inventory entries${inventories.totalResults > inventories.results.length ? ` (total: ${inventories.totalResults})` : ''}.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getLiveInventory:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve live inventory: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn inventory (with Recent PO Status included)
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with yarn inventory and recent PO status
+ */
+export const getYarnInventory = async (params = {}) => {
+  try {
+    const { yarnId, limit = 50 } = params;
+    
+    // Fetch recent PO status (last 3) - using yarn requisitions with poSent: false (matching dashboard)
+    let recentPOSection = '';
+    try {
+      // Get pending requisitions (last 90 days) - matching dashboard logic
+      const endDate = new Date();
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - 90);
+      
+      console.log(`[getYarnInventory] Fetching pending requisitions from ${startDate.toISOString()} to ${endDate.toISOString()}`);
+      
+      const requisitions = await yarnReqService.getYarnRequisitionList({
+        startDate: startDate.toISOString(),
+        endDate: endDate.toISOString(),
+        poSent: false, // Only pending deliveries
+      });
+      
+      console.log(`[getYarnInventory] Found ${requisitions?.length || 0} pending requisitions`);
+      
+      // Service returns an array
+      const requisitionsList = requisitions || [];
+      const sortedRequisitions = requisitionsList
+        .sort((a, b) => {
+          const dateA = new Date(a.created || a.createdAt || 0);
+          const dateB = new Date(b.created || b.createdAt || 0);
+          return dateB - dateA;
+        })
+        .slice(0, 3);
+      
+      if (sortedRequisitions.length > 0) {
+        const poWithTotals = sortedRequisitions.map(req => {
+          // Calculate quantity needed (minQty - availableQty) - allow negative values
+          const totalQuantity = (req.minQty || 0) - (req.availableQty || 0);
+          
+          // Generate PO number from requisition ID (matching dashboard logic)
+          const poNumber = `PO-${(req._id || req.id || '').toString().slice(-6)}`;
+          
+          // Expected date: 30 days from creation date (matching dashboard logic)
+          const expectedDate = req.created 
+            ? new Date(new Date(req.created).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+            : 'N/A';
+          
+          // Get yarn name
+          const yarnName = req.yarn?.yarnName || req.yarnName || 'N/A';
+          
+          return {
+            poNumber,
+            totalQuantity,
+            expectedDate,
+            supplier: 'Supplier', // Default as in dashboard
+            yarnDetails: yarnName,
+          };
+        });
+        
+        recentPOSection = `
+          <div class="chart-container" style="margin-bottom: 30px;">
+            <h4>📋 Recent PO Status (${sortedRequisitions.length})</h4>
+            <div class="table-container">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>PO Number</th>
+                    <th>Total Quantity (KG)</th>
+                    <th>Expected Date</th>
+                    <th>Supplier</th>
+                    <th>Yarn Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${poWithTotals.map((po) => `
+                    <tr>
+                      <td><strong>${po.poNumber || 'N/A'}</strong></td>
+                      <td>${po.totalQuantity.toLocaleString()} kg</td>
+                      <td>${po.expectedDate}</td>
+                      <td>${po.supplier || 'N/A'}</td>
+                      <td><span style="color: #6366f1; font-size: 0.875rem;">${po.yarnDetails}</span></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else {
+        // Try with 1 year range if no POs in 90 days
+        console.log(`[getYarnInventory] No POs found in last 90 days, trying last year...`);
+        try {
+          const yearStartDate = new Date();
+          yearStartDate.setFullYear(yearStartDate.getFullYear() - 1);
+          
+          const allPOs = await yarnPurchaseOrderService.getPurchaseOrders({
+            startDate: yearStartDate.toISOString(),
+            endDate: endDate.toISOString(),
+          });
+          
+          console.log(`[getYarnInventory] Found ${allPOs?.length || 0} purchase orders in last year`);
+          
+          const yearSortedPOs = (allPOs || [])
+            .sort((a, b) => {
+              const dateA = new Date(a.createDate || a.createdAt || 0);
+              const dateB = new Date(b.createDate || b.createdAt || 0);
+              return dateB - dateA;
+            })
+            .slice(0, 3);
+          
+          if (yearSortedPOs.length > 0) {
+            const poWithTotals = yearSortedPOs.map(po => {
+              const totalQuantity = po.poItems?.reduce((sum, item) => sum + (item.quantity || 0), 0) || 0;
+              const expectedDate = po.poItems?.[0]?.estimatedDeliveryDate 
+                ? new Date(po.poItems[0].estimatedDeliveryDate).toISOString().split('T')[0]
+                : po.createDate 
+                  ? new Date(new Date(po.createDate).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+                  : 'N/A';
+              
+              return {
+                ...po,
+                totalQuantity,
+                expectedDate,
+              };
+            });
+            
+            recentPOSection = `
+              <div class="chart-container" style="margin-bottom: 30px;">
+                <h4>📋 Recent PO Status (${yearSortedPOs.length})</h4>
+                <div class="table-container">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>PO Number</th>
+                        <th>Total Quantity (KG)</th>
+                        <th>Expected Date</th>
+                        <th>Supplier</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${poWithTotals.map((po) => `
+                        <tr>
+                          <td><strong>${po.poNumber || 'N/A'}</strong></td>
+                          <td>${po.totalQuantity.toLocaleString()} kg</td>
+                          <td>${po.expectedDate}</td>
+                          <td>${po.supplier?.brandName || po.supplierName || 'N/A'}</td>
+                          <td><span style="background: ${po.currentStatus === 'goods_received' ? '#d4edda' : po.currentStatus === 'in_transit' ? '#d1ecf1' : '#fff3cd'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${po.currentStatus ? po.currentStatus.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'N/A'}</span></td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `;
+          }
+        } catch (yearError) {
+          console.error('[getYarnInventory] Error fetching POs from last year:', yearError);
+        }
+      }
+    } catch (poError) {
+      console.error('[getYarnInventory] Error fetching recent PO status:', poError);
+      console.error('[getYarnInventory] Error details:', {
+        message: poError.message,
+        stack: poError.stack
+      });
+      // Continue without PO section if there's an error
+      // Optionally show a message that PO status couldn't be loaded
+      recentPOSection = `
+        <div class="chart-container" style="margin-bottom: 30px; opacity: 0.7;">
+          <h4>📋 Recent PO Status</h4>
+          <p style="color: #94a3b8; padding: 10px;">Unable to load recent purchase order status. Please try "recent po status" command separately.</p>
+        </div>
+      `;
+    }
+    
+    let filters = {};
+    if (yarnId) {
+      filters.yarn_id = yarnId;
+    }
+    
+    const inventories = await yarnInventoryService.queryYarnInventories(filters, { limit: parseInt(limit) || 50 });
+    
+    if (!inventories.results || inventories.results.length === 0) {
+      return generateHTMLResponse('No Inventory Found', 'No yarn inventory entries found.');
+    }
+    
+    // Calculate totals from the actual response structure
+    const totalNetWeight = inventories.results.reduce((sum, inv) => {
+      const lt = inv.longTermStorage?.netWeight || 0;
+      const st = inv.shortTermStorage?.netWeight || 0;
+      return sum + lt + st;
+    }, 0);
+    
+    const totalCones = inventories.results.reduce((sum, inv) => {
+      const lt = inv.longTermStorage?.numberOfCones || 0;
+      const st = inv.shortTermStorage?.numberOfCones || 0;
+      return sum + lt + st;
+    }, 0);
+    
+    const totalWeight = inventories.results.reduce((sum, inv) => {
+      const lt = inv.longTermStorage?.totalWeight || 0;
+      const st = inv.shortTermStorage?.totalWeight || 0;
+      return sum + lt + st;
+    }, 0);
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📦 Yarn Inventory</h3>
+        ${recentPOSection}
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Net Weight</div>
+            <div class="kpi-value">${totalNetWeight.toLocaleString()}</div>
+            <div class="kpi-change">kg</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Weight</div>
+            <div class="kpi-value">${totalWeight.toLocaleString()}</div>
+            <div class="kpi-change">kg</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Cones</div>
+            <div class="kpi-value">${totalCones.toLocaleString()}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Inventory Items</div>
+            <div class="kpi-value">${inventories.results.length}</div>
+          </div>
+        </div>
+        <div class="chart-container">
+          <h4>📋 Live Inventory (${inventories.results.length})</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Yarn Name</th>
+                  <th>Weight (kg)</th>
+                  <th>Cones (Long-term)</th>
+                  <th>Cones (Short-term)</th>
+                  <th>Blocked Qty</th>
+                  <th>Available Qty</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${inventories.results.slice(0, 20).map((inv) => {
+                  const lt = inv.longTermStorage || {};
+                  const st = inv.shortTermStorage || {};
+                  
+                  // Weight (kg) = totalWeight (sum of totalWeight from LTS and STS) - matching dashboard
+                  const weight = (lt.totalWeight || 0) + (st.totalWeight || 0);
+                  
+                  // Total Net Weight = sum of netWeight from LTS and STS (for available calculation)
+                  const totalNetWeight = (lt.netWeight || 0) + (st.netWeight || 0);
+                  
+                  // Blocked Qty = blockedNetWeight from inventory (can be negative) - matching dashboard
+                  const blockedQty = inv.blockedNetWeight || 0;
+                  
+                  // Available Qty = max(0, totalNetWeight - blockedQty) - matching dashboard logic
+                  const availableQty = Math.max(0, totalNetWeight - blockedQty);
+                  
+                  return `
+                  <tr>
+                    <td><strong>${inv.yarnName || 'N/A'}</strong></td>
+                    <td>${weight.toLocaleString()} kg</td>
+                    <td>${(lt.numberOfCones || 0).toLocaleString()}</td>
+                    <td>${(st.numberOfCones || 0).toLocaleString()}</td>
+                    <td><span style="color: #ea580c; font-weight: 500;">${blockedQty.toLocaleString()} kg</span></td>
+                    <td><span style="color: #16a34a; font-weight: 500;">${availableQty.toLocaleString()} kg</span></td>
+                    <td><span style="background: ${inv.inventoryStatus === 'in_stock' ? '#d4edda' : inv.inventoryStatus === 'low_stock' ? '#fff3cd' : '#f8d7da'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${inv.inventoryStatus ? inv.inventoryStatus.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'N/A'}</span></td>
+                  </tr>
+                `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p class="summary">Showing ${Math.min(inventories.results.length, 20)} of ${inventories.results.length} inventory entries${inventories.totalResults > inventories.results.length ? ` (total: ${inventories.totalResults})` : ''}.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnInventory:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve yarn inventory: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn transactions
+ * @param {Object} params - Parameters with optional period
+ * @returns {Promise<string>} HTML string with yarn transactions
+ */
+export const getYarnTransactions = async (params = {}) => {
+  try {
+    const { period, limit = 50 } = params;
+    
+    let filters = {};
+    if (period) {
+      // Add date filtering logic if needed
+    }
+    
+    const transactions = await yarnTransactionService.queryYarnTransactions(filters);
+    
+    if (!transactions || transactions.length === 0) {
+      return generateHTMLResponse('No Transactions Found', 'No yarn transactions found.');
+    }
+    
+    const limitedTransactions = transactions.slice(0, parseInt(limit) || 50);
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📋 Yarn Transactions</h3>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Transaction Date</th>
+                <th>Yarn Code</th>
+                <th>Type</th>
+                <th>Quantity</th>
+                <th>Order No</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${limitedTransactions.map((txn) => `
+                <tr>
+                  <td>${txn.transactionDate ? new Date(txn.transactionDate).toLocaleDateString() : 'N/A'}</td>
+                  <td>${txn.yarnCode || 'N/A'}</td>
+                  <td>${txn.transactionType || 'N/A'}</td>
+                  <td>${(txn.quantity || 0).toLocaleString()}</td>
+                  <td>${txn.orderNo || 'N/A'}</td>
+                  <td>${txn.status || 'N/A'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <p class="summary">Showing ${limitedTransactions.length} of ${transactions.length} transactions.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnTransactions:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve yarn transactions: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn requisitions
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with yarn requisitions
+ */
+export const getYarnRequisitions = async (params = {}) => {
+  try {
+    const { period, limit = 50 } = params;
+    
+    // Set default date range (last 1 year if not specified to get all recent requisitions)
+    const endDate = new Date();
+    const startDate = new Date();
+    startDate.setFullYear(startDate.getFullYear() - 1); // Default to last 1 year to get all requisitions
+    
+    // Ensure dates are valid before passing
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+      throw new Error('Failed to create valid date range');
+    }
+    
+    let queryParams = {
+      startDate: startDate.toISOString(),
+      endDate: endDate.toISOString()
+    };
+    
+    // If period is specified, adjust dates accordingly
+    if (period) {
+      // Add date filtering logic if needed
+    }
+    
+    const requisitions = await yarnReqService.getYarnRequisitionList(queryParams);
+    
+    if (!requisitions || requisitions.length === 0) {
+      return generateHTMLResponse('No Requisitions Found', 'No yarn requisitions found.');
+    }
+    
+    const totalCount = requisitions.length;
+    const poSentCount = requisitions.filter(r => r.poSent).length;
+    const alertCount = requisitions.filter(r => r.alertStatus).length;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📝 Yarn Requisitions</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Requisitions</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">PO Sent</div>
+            <div class="kpi-value">${poSentCount.toLocaleString()}</div>
+            <div class="kpi-change">Completed</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">With Alerts</div>
+            <div class="kpi-value">${alertCount.toLocaleString()}</div>
+            <div class="kpi-change">Require Attention</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Requisitions List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Created Date</th>
+                  <th>Yarn Name</th>
+                  <th>Min Qty</th>
+                  <th>Available Qty</th>
+                  <th>Blocked Qty</th>
+                  <th>Alert Status</th>
+                  <th>PO Sent</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${requisitions.slice(0, parseInt(limit) || 20).map((req) => `
+                  <tr>
+                    <td>${req.created ? new Date(req.created).toLocaleDateString() : 'N/A'}</td>
+                    <td>${req.yarn?.yarnName || req.yarnName || 'N/A'}</td>
+                    <td>${(req.minQty || 0).toLocaleString()}</td>
+                    <td>${(req.availableQty || 0).toLocaleString()}</td>
+                    <td>${(req.blockedQty || 0).toLocaleString()}</td>
+                    <td>${req.alertStatus ? req.alertStatus.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'N/A'}</td>
+                    <td>${req.poSent ? 'Yes' : 'No'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} yarn requisitions${totalCount > (parseInt(limit) || 20) ? ` (showing ${Math.min(parseInt(limit) || 20, totalCount)} of ${totalCount})` : ''}.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnRequisitions:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve yarn requisitions: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn issue records
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with yarn issue records
+ */
+export const getYarnIssue = async (params = {}) => {
+  try {
+    const { limit = 50, orderNumber } = params;
+    
+    const filters = {};
+    if (orderNumber) filters.orderNumber = orderNumber;
+    
+    const issuedTransactions = await yarnTransactionService.getAllYarnIssued(filters);
+    const limitedTransactions = Array.isArray(issuedTransactions) ? issuedTransactions.slice(0, parseInt(limit) || 50) : [];
+    
+    if (limitedTransactions.length === 0) {
+      return generateHTMLResponse('No Yarn Issue Records Found', 'No yarn issue records found in the system.');
+    }
+    
+    const totalCount = Array.isArray(issuedTransactions) ? issuedTransactions.length : 0;
+    const totalNetWeight = limitedTransactions.reduce((sum, txn) => sum + (txn.transactionNetWeight || 0), 0);
+    const totalCones = limitedTransactions.reduce((sum, txn) => sum + (txn.transactionConeCount || 0), 0);
+    
+    // If order number is provided, also fetch articles for that order
+    let articlesSection = '';
+    if (orderNumber) {
+      try {
+        const order = await ProductionOrder.findOne({ orderNumber: orderNumber.toUpperCase() }).lean();
+        if (order) {
+          const articles = await Article.find({ orderId: order._id })
+            .populate('machineId', 'machineCode machineNumber model')
+            .sort({ articleNumber: 1 })
+            .lean();
+          
+          if (articles.length > 0) {
+            // Helper function to determine current floor from floorQuantities
+            const getCurrentFloor = (article) => {
+              if (!article.floorQuantities) return 'N/A';
+              const floors = ['warehouse', 'branding', 'finalChecking', 'boarding', 'washing', 'checking', 'linking', 'knitting'];
+              for (const floor of floors) {
+                const floorData = article.floorQuantities[floor];
+                if (floorData && (floorData.completed > 0 || floorData.remaining > 0)) {
+                  const floorNames = {
+                    'knitting': 'Knitting', 'linking': 'Linking', 'checking': 'Checking',
+                    'washing': 'Washing', 'boarding': 'Boarding', 'finalChecking': 'Final Checking',
+                    'branding': 'Branding', 'warehouse': 'Warehouse'
+                  };
+                  return floorNames[floor] || floor;
+                }
+              }
+              return 'Knitting';
+            };
+            
+            const totalPlannedQty = articles.reduce((sum, art) => sum + (art.plannedQuantity || 0), 0);
+            const totalCompletedQty = articles.reduce((sum, art) => sum + (art.completedQuantity || 0), 0);
+            const completionRate = totalPlannedQty > 0 ? Math.round((totalCompletedQty / totalPlannedQty) * 100) : 0;
+            
+            articlesSection = `
+              <div class="chart-container" style="margin-top: 30px;">
+                <h4>📋 Articles for Order ${orderNumber}</h4>
+                <div class="kpi-grid" style="margin-bottom: 20px;">
+                  <div class="kpi-item">
+                    <div class="kpi-label">Total Articles</div>
+                    <div class="kpi-value">${articles.length}</div>
+                  </div>
+                  <div class="kpi-item">
+                    <div class="kpi-label">Planned Qty</div>
+                    <div class="kpi-value">${totalPlannedQty.toLocaleString()}</div>
+                  </div>
+                  <div class="kpi-item">
+                    <div class="kpi-label">Completed Qty</div>
+                    <div class="kpi-value">${totalCompletedQty.toLocaleString()}</div>
+                  </div>
+                  <div class="kpi-item">
+                    <div class="kpi-label">Completion</div>
+                    <div class="kpi-value">${completionRate}%</div>
+                  </div>
+                </div>
+                <div class="table-container">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Article Number</th>
+                        <th>Status</th>
+                        <th>Current Floor</th>
+                        <th>Planned Qty</th>
+                        <th>Completed Qty</th>
+                        <th>Progress</th>
+                        <th>Priority</th>
+                        <th>Linking Type</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${articles.map((art) => {
+                        const currentFloor = getCurrentFloor(art);
+                        return `
+                        <tr>
+                          <td><strong>${art.articleNumber || 'N/A'}</strong></td>
+                          <td><span style="background: ${art.status === 'Completed' ? '#d4edda' : art.status === 'In Progress' ? '#d1ecf1' : '#fff3cd'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${art.status || 'N/A'}</span></td>
+                          <td>${currentFloor}</td>
+                          <td>${(art.plannedQuantity || 0).toLocaleString()}</td>
+                          <td>${(art.completedQuantity || 0).toLocaleString()}</td>
+                          <td>${(art.progress || 0)}%</td>
+                          <td>${art.priority || 'N/A'}</td>
+                          <td>${art.linkingType || 'N/A'}</td>
+                        </tr>
+                      `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `;
+          }
+        }
+      } catch (articleError) {
+        console.error('Error fetching articles:', articleError);
+        // Continue without articles section if there's an error
+      }
+    }
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📤 Yarn Issue${orderNumber ? ` - Order ${orderNumber}` : ''}</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Issues</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">Records</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Net Weight</div>
+            <div class="kpi-value">${totalNetWeight.toLocaleString()}</div>
+            <div class="kpi-change">kg</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Cones</div>
+            <div class="kpi-value">${totalCones.toLocaleString()}</div>
+            <div class="kpi-change">Issued</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Yarn Issue Records</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Issue Date</th>
+                  <th>Yarn Name</th>
+                  <th>Order No</th>
+                  <th>Floor</th>
+                  <th>Net Weight (kg)</th>
+                  <th>Total Weight (kg)</th>
+                  <th>Cones</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${limitedTransactions.map((txn) => `
+                  <tr>
+                    <td>${txn.transactionDate ? new Date(txn.transactionDate).toLocaleDateString() : 'N/A'}</td>
+                    <td>${txn.yarnName || txn.yarn?.yarnName || 'N/A'}</td>
+                    <td><strong>${txn.orderno || 'N/A'}</strong></td>
+                    <td><span style="background: #e3f2fd; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${txn.floor || 'N/A'}</span></td>
+                    <td>${(txn.transactionNetWeight || 0).toLocaleString()}</td>
+                    <td>${(txn.transactionTotalWeight || 0).toLocaleString()}</td>
+                    <td>${(txn.transactionConeCount || 0).toLocaleString()}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        ${articlesSection}
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} yarn issue records${totalCount > limitedTransactions.length ? ` (showing ${limitedTransactions.length} of ${totalCount})` : ''} with total net weight of ${totalNetWeight.toLocaleString()} kg and ${totalCones.toLocaleString()} cones issued.${orderNumber ? ` Filtered by order number: ${orderNumber}` : ''} Records are sorted by Order Number (ascending), then by date (newest first).</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnIssue:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve yarn issue records: ${error.message}`);
+  }
+};
+
+/**
+ * Get articles by order number
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with articles
+ */
+export const getArticlesByOrder = async (params = {}) => {
+  try {
+    const { orderNumber } = params;
+    
+    if (!orderNumber) {
+      return generateHTMLResponse('Order Number Required', 'Please provide an order number to search for articles.');
+    }
+    
+    // Find the production order by order number
+    const order = await ProductionOrder.findOne({ orderNumber: orderNumber.toUpperCase() }).lean();
+    
+    if (!order) {
+      return generateHTMLResponse('Order Not Found', `No production order found with order number: ${orderNumber}`);
+    }
+    
+    // Get all articles for this order
+    const articles = await Article.find({ orderId: order._id })
+      .populate('machineId', 'machineCode machineNumber model')
+      .sort({ articleNumber: 1 })
+      .lean();
+    
+    if (articles.length === 0) {
+      return generateHTMLResponse('No Articles Found', `No articles found for order ${orderNumber}.`);
+    }
+    
+    // Helper function to determine current floor from floorQuantities
+    const getCurrentFloor = (article) => {
+      if (!article.floorQuantities) return 'N/A';
+      
+      // Check floors in reverse order (warehouse -> knitting) to find the last floor with work
+      const floors = ['warehouse', 'branding', 'finalChecking', 'boarding', 'washing', 'checking', 'linking', 'knitting'];
+      for (const floor of floors) {
+        const floorData = article.floorQuantities[floor];
+        if (floorData && (floorData.completed > 0 || floorData.remaining > 0)) {
+          // Convert floor key to display name
+          const floorNames = {
+            'knitting': 'Knitting',
+            'linking': 'Linking',
+            'checking': 'Checking',
+            'washing': 'Washing',
+            'boarding': 'Boarding',
+            'finalChecking': 'Final Checking',
+            'branding': 'Branding',
+            'warehouse': 'Warehouse'
+          };
+          return floorNames[floor] || floor;
+        }
+      }
+      return 'Knitting'; // Default to first floor
+    };
+    
+    const totalPlannedQty = articles.reduce((sum, art) => sum + (art.plannedQuantity || 0), 0);
+    const totalCompletedQty = articles.reduce((sum, art) => sum + (art.completedQuantity || 0), 0);
+    const completionRate = totalPlannedQty > 0 ? Math.round((totalCompletedQty / totalPlannedQty) * 100) : 0;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📋 Articles for Order ${orderNumber}</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Articles</div>
+            <div class="kpi-value">${articles.length}</div>
+            <div class="kpi-change">Items</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Planned Quantity</div>
+            <div class="kpi-value">${totalPlannedQty.toLocaleString()}</div>
+            <div class="kpi-change">Units</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Completed Quantity</div>
+            <div class="kpi-value">${totalCompletedQty.toLocaleString()}</div>
+            <div class="kpi-change">Units</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Completion Rate</div>
+            <div class="kpi-value">${completionRate}%</div>
+            <div class="kpi-change">Progress</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Article List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Article Number</th>
+                  <th>Status</th>
+                  <th>Current Floor</th>
+                  <th>Planned Qty</th>
+                  <th>Completed Qty</th>
+                  <th>Progress</th>
+                  <th>Priority</th>
+                  <th>Linking Type</th>
+                  <th>Machine</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${articles.map((art) => {
+                  const currentFloor = getCurrentFloor(art);
+                  return `
+                  <tr>
+                    <td><strong>${art.articleNumber || 'N/A'}</strong></td>
+                    <td><span style="background: ${art.status === 'Completed' ? '#d4edda' : art.status === 'In Progress' ? '#d1ecf1' : '#fff3cd'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${art.status || 'N/A'}</span></td>
+                    <td>${currentFloor}</td>
+                    <td>${(art.plannedQuantity || 0).toLocaleString()}</td>
+                    <td>${(art.completedQuantity || 0).toLocaleString()}</td>
+                    <td>${(art.progress || 0)}%</td>
+                    <td>${art.priority || 'N/A'}</td>
+                    <td>${art.linkingType || 'N/A'}</td>
+                    <td>${art.machineId ? (art.machineId.machineCode || art.machineId.machineNumber || 'N/A') : 'N/A'}</td>
+                  </tr>
+                `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${articles.length} articles for order ${orderNumber}. Total planned quantity: ${totalPlannedQty.toLocaleString()} units, completed: ${totalCompletedQty.toLocaleString()} units (${completionRate}% completion rate).</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getArticlesByOrder:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve articles: ${error.message}`);
+  }
+};
+
+/**
+ * Get article by ID or article number
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with article details
+ */
+export const getArticleById = async (params = {}) => {
+  try {
+    const { articleId } = params;
+    
+    if (!articleId) {
+      return generateHTMLResponse('Article ID Required', 'Please provide an article ID or article number to search.');
+    }
+    
+    // Search by article ID (MongoDB _id) or article number
+    let article = await Article.findOne({ id: articleId }).lean();
+    
+    if (!article) {
+      // Try searching by articleNumber
+      article = await Article.findOne({ articleNumber: articleId.toUpperCase() }).lean();
+    }
+    
+    if (!article) {
+      return generateHTMLResponse('Article Not Found', `No article found with ID or number: ${articleId}`);
+    }
+    
+    // Get the order for this article
+    const order = await ProductionOrder.findById(article.orderId).lean();
+    
+    // Helper function to determine current floor from floorQuantities
+    const getCurrentFloor = (art) => {
+      if (!art.floorQuantities) return 'N/A';
+      const floors = ['warehouse', 'branding', 'finalChecking', 'boarding', 'washing', 'checking', 'linking', 'knitting'];
+      for (const floor of floors) {
+        const floorData = art.floorQuantities[floor];
+        if (floorData && (floorData.completed > 0 || floorData.remaining > 0)) {
+          const floorNames = {
+            'knitting': 'Knitting', 'linking': 'Linking', 'checking': 'Checking',
+            'washing': 'Washing', 'boarding': 'Boarding', 'finalChecking': 'Final Checking',
+            'branding': 'Branding', 'warehouse': 'Warehouse'
+          };
+          return floorNames[floor] || floor;
+        }
+      }
+      return 'Knitting';
+    };
+    
+    const currentFloor = getCurrentFloor(article);
+    const completionRate = article.plannedQuantity > 0 
+      ? Math.round((article.completedQuantity / article.plannedQuantity) * 100) 
+      : 0;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📋 Article Details</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Article Number</div>
+            <div class="kpi-value">${article.articleNumber || 'N/A'}</div>
+            <div class="kpi-change">ID: ${article.id || 'N/A'}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Order Number</div>
+            <div class="kpi-value">${order?.orderNumber || 'N/A'}</div>
+            <div class="kpi-change">Order</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Status</div>
+            <div class="kpi-value">${article.status || 'N/A'}</div>
+            <div class="kpi-change">Current</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Progress</div>
+            <div class="kpi-value">${completionRate}%</div>
+            <div class="kpi-change">Complete</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Article Information</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Property</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Article Number</strong></td>
+                  <td>${article.articleNumber || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <td><strong>Article ID</strong></td>
+                  <td><code>${article.id || 'N/A'}</code></td>
+                </tr>
+                <tr>
+                  <td><strong>Order Number</strong></td>
+                  <td>${order?.orderNumber || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <td><strong>Status</strong></td>
+                  <td><span style="background: ${article.status === 'Completed' ? '#d4edda' : article.status === 'In Progress' ? '#d1ecf1' : '#fff3cd'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${article.status || 'N/A'}</span></td>
+                </tr>
+                <tr>
+                  <td><strong>Current Floor</strong></td>
+                  <td>${currentFloor}</td>
+                </tr>
+                <tr>
+                  <td><strong>Planned Quantity</strong></td>
+                  <td>${(article.plannedQuantity || 0).toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td><strong>Completed Quantity</strong></td>
+                  <td>${(article.completedQuantity || 0).toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td><strong>Progress</strong></td>
+                  <td>${(article.progress || 0)}%</td>
+                </tr>
+                <tr>
+                  <td><strong>Priority</strong></td>
+                  <td>${article.priority || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <td><strong>Linking Type</strong></td>
+                  <td>${article.linkingType || 'N/A'}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found article ${article.articleNumber || article.id} for order ${order?.orderNumber || 'N/A'}. Planned: ${(article.plannedQuantity || 0).toLocaleString()} units, Completed: ${(article.completedQuantity || 0).toLocaleString()} units (${completionRate}% completion).</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getArticleById:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve article: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn return records including pending returns
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with yarn return records
+ */
+export const getYarnReturn = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    // Get all production orders
+    const productionOrders = await ProductionOrder.find({})
+      .select('orderNumber currentFloor status updatedAt createdAt')
+      .sort({ updatedAt: -1 })
+      .lean();
+    
+    // Get all issued transactions
+    const allIssuedTransactions = await yarnTransactionService.getAllYarnIssued({});
+    
+    // Get all returned transactions
+    const filters = { transaction_type: 'yarn_returned' };
+    const allReturnedTransactions = await yarnTransactionService.queryYarnTransactions(filters);
+    const returnedTransactions = Array.isArray(allReturnedTransactions) ? allReturnedTransactions : [];
+    
+    // Process each order to calculate pending returns (matching frontend logic)
+    const pendingReturns = [];
+    const completedReturns = [];
+    const matchedReturnTxIds = new Set(); // Track which return transactions were matched
+    
+    for (const order of productionOrders) {
+      // Get issued transactions for this order
+      const issuedForOrder = allIssuedTransactions.filter(t => t.orderno === order.orderNumber);
+      
+      if (issuedForOrder.length === 0) {
+        continue; // Skip orders with no issued yarn
+      }
+      
+      // Create virtual cones from issued transactions (matching frontend logic)
+      const conesMap = new Map();
+      const usedReturnedTxIds = new Set(); // Track which returned transactions have been matched
+      
+      issuedForOrder.forEach((tx) => {
+        const numberOfCones = tx.transactionConeCount || 1;
+        const coneBarcode = tx.coneBarcode || tx.barcode || `TX-${tx._id || tx.id}`;
+        
+        // Find matching returned transaction - match one-to-one where possible
+        // Match by order number, yarn name, and ensure we don't double-match
+        let returnedTx = returnedTransactions.find((rt) => {
+          // Skip if this returned transaction was already matched
+          if (usedReturnedTxIds.has(rt._id || rt.id)) {
+            return false;
+          }
+          // Must match order number (case-insensitive, normalize)
+          const rtOrderNo = (rt.orderno || '').trim().toUpperCase();
+          const orderNo = order.orderNumber.trim().toUpperCase();
+          if (rtOrderNo !== orderNo) {
+            return false;
+          }
+          // Match by yarn name (case-insensitive, trim whitespace)
+          const rtYarnName = (rt.yarnName || '').trim().toLowerCase();
+          const txYarnName = (tx.yarnName || '').trim().toLowerCase();
+          if (rtYarnName === txYarnName && rtYarnName !== '') {
+            return true;
+          }
+          return false;
+        });
+        
+        // If found a match, mark it as used
+        if (returnedTx) {
+          usedReturnedTxIds.add(returnedTx._id || returnedTx.id);
+          matchedReturnTxIds.add(returnedTx._id || returnedTx.id); // Track globally
+        }
+        
+        // Create cones based on transactionConeCount
+        // Each cone is marked as returned only if there's a matching returned transaction
+        // AND the returned transaction has enough cones to cover this issued transaction
+        const returnedConeCount = returnedTx ? (returnedTx.transactionConeCount || 0) : 0;
+        const conesToMarkAsReturned = Math.min(numberOfCones, returnedConeCount);
+        
+        for (let i = 0; i < numberOfCones; i++) {
+          const uniqueId = numberOfCones > 1 ? `${coneBarcode}-${i}` : coneBarcode;
+          // Mark cone as returned only if there's a matching returned transaction
+          // and this cone index is within the returned count
+          conesMap.set(uniqueId, {
+            id: uniqueId,
+            status: (returnedTx && i < conesToMarkAsReturned) ? 'Returned' : 'Awaiting',
+            transactionId: tx._id || tx.id
+          });
+        }
+      });
+      
+      const cones = Array.from(conesMap.values());
+      const returnedCones = cones.filter(c => c.status === 'Returned').length;
+      const pendingCones = cones.length - returnedCones;
+      
+      // Determine status based on returned cones (matching frontend logic)
+      let status = 'Awaiting';
+      if (cones.length === 0) {
+        status = 'Awaiting';
+      } else if (returnedCones === cones.length) {
+        status = 'Returned';
+      } else if (returnedCones > 0) {
+        status = 'Partial';
+      } else {
+        status = 'Awaiting';
+      }
+      
+      // Find the latest issued transaction date as knitting completed date
+      const latestIssued = issuedForOrder.sort((a, b) => new Date(b.transactionDate) - new Date(a.transactionDate))[0];
+      
+      if (status === 'Returned') {
+        // Order is fully returned - add to completed returns
+        completedReturns.push({
+          orderNumber: order.orderNumber,
+          floor: order.currentFloor || 'N/A',
+          knittingCompletedAt: latestIssued?.transactionDate || order.updatedAt || order.createdAt,
+          returnedCones: returnedCones,
+          pendingCones: 0,
+          totalCones: cones.length,
+          status: status,
+          lastUpdated: order.updatedAt || order.createdAt
+        });
+      } else if (pendingCones > 0) {
+        // Order has pending returns
+        pendingReturns.push({
+          orderNumber: order.orderNumber,
+          floor: order.currentFloor || 'N/A',
+          knittingCompletedAt: latestIssued?.transactionDate || order.updatedAt || order.createdAt,
+          returnedCones: returnedCones,
+          pendingCones: pendingCones,
+          totalCones: cones.length,
+          status: status,
+          lastUpdated: order.updatedAt || order.createdAt
+        });
+      }
+    }
+    
+    // Sort pending returns by order number (ascending: ORD-000001, ORD-000002, etc.)
+    pendingReturns.sort((a, b) => {
+      const orderA = a.orderNumber || '';
+      const orderB = b.orderNumber || '';
+      return orderA.localeCompare(orderB, undefined, { numeric: true, sensitivity: 'base' });
+    });
+    
+    // Sort completed returns by order number (ascending)
+    completedReturns.sort((a, b) => {
+      const orderA = a.orderNumber || '';
+      const orderB = b.orderNumber || '';
+      return orderA.localeCompare(orderB, undefined, { numeric: true, sensitivity: 'base' });
+    });
+    
+    // Only show return transactions that were matched to orders
+    const matchedReturnTransactions = returnedTransactions.filter(rt => 
+      matchedReturnTxIds.has(rt._id || rt.id)
+    );
+    const limitedCompletedReturns = matchedReturnTransactions.slice(0, parseInt(limit) || 50);
+    
+    const totalPendingOrders = pendingReturns.length;
+    const totalPendingCones = pendingReturns.reduce((sum, order) => sum + order.pendingCones, 0);
+    const totalClearedOrders = completedReturns.length;
+    const totalCompletedReturns = matchedReturnTransactions.length;
+    const totalCompletedNetWeight = matchedReturnTransactions.reduce((sum, txn) => sum + (txn.transactionNetWeight || 0), 0);
+    const totalCompletedCones = matchedReturnTransactions.reduce((sum, txn) => sum + (txn.transactionConeCount || 0), 0);
+    
+    const limitedPendingReturns = pendingReturns.slice(0, parseInt(limit) || 50);
+    
+    // Build HTML response
+    let html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📥 Yarn Return</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Orders Awaiting Return</div>
+            <div class="kpi-value">${totalPendingOrders}</div>
+            <div class="kpi-change">Orders</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Cones Pending Return</div>
+            <div class="kpi-value">${totalPendingCones}</div>
+            <div class="kpi-change">Cones</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Orders Cleared</div>
+            <div class="kpi-value">${totalClearedOrders}</div>
+            <div class="kpi-change">Orders</div>
+          </div>
+        </div>`;
+    
+    // Add pending returns section
+    if (limitedPendingReturns.length > 0) {
+      html += `
+        <div class="chart-container">
+          <h4>📋 Pending Cone Returns (${totalPendingOrders})</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Production Order</th>
+                  <th>Floor</th>
+                  <th>Knitting Completed</th>
+                  <th>Returned Cones</th>
+                  <th>Pending Cones</th>
+                  <th>Status</th>
+                  <th>Last Updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${limitedPendingReturns.map((order) => `
+                  <tr>
+                    <td><strong>${order.orderNumber}</strong></td>
+                    <td>${order.floor}</td>
+                    <td>${order.knittingCompletedAt ? new Date(order.knittingCompletedAt).toLocaleString() : 'N/A'}</td>
+                    <td>${order.returnedCones}</td>
+                    <td>${order.pendingCones}</td>
+                    <td><span style="background: ${order.status === 'Awaiting' ? '#fff3cd' : order.status === 'Partial' ? '#d1ecf1' : '#d4edda'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${order.status}</span></td>
+                    <td>${order.lastUpdated ? new Date(order.lastUpdated).toLocaleString() : 'N/A'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+    
+    // Add completed returns section (only if there are actual return transactions)
+    if (limitedCompletedReturns.length > 0 && totalCompletedReturns > 0) {
+      html += `
+        <div class="chart-container" style="margin-top: 30px;">
+          <h4>📋 Completed Return Transaction Records</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Return Date</th>
+                  <th>Yarn Name</th>
+                  <th>Order No</th>
+                  <th>Net Weight (kg)</th>
+                  <th>Total Weight (kg)</th>
+                  <th>Cones</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${limitedCompletedReturns.map((txn) => `
+                  <tr>
+                    <td>${txn.transactionDate ? new Date(txn.transactionDate).toLocaleDateString() : 'N/A'}</td>
+                    <td>${txn.yarnName || txn.yarn?.yarnName || 'N/A'}</td>
+                    <td><strong>${txn.orderno || 'N/A'}</strong></td>
+                    <td>${(txn.transactionNetWeight || 0).toLocaleString()}</td>
+                    <td>${(txn.transactionTotalWeight || 0).toLocaleString()}</td>
+                    <td>${(txn.transactionConeCount || 0).toLocaleString()}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+    
+    html += `
+        <p class="summary">Found ${totalPendingOrders} orders awaiting cone return with ${totalPendingCones} pending cones. ${totalClearedOrders > 0 ? `${totalClearedOrders} orders have been fully returned (status: Returned). ` : ''}${totalCompletedReturns > 0 ? `Completed return transactions: ${totalCompletedReturns} records.` : 'No completed return transaction records found.'}</p>
+      </div>
+    `;
+    
+    if (limitedPendingReturns.length === 0 && limitedCompletedReturns.length === 0) {
+      return generateHTMLResponse('No Yarn Return Records Found', 'No yarn return records found in the system.');
+    }
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnReturn:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve yarn return records: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn purchase orders
+ * @param {Object} params - Parameters with optional status
+ * @returns {Promise<string>} HTML string with purchase orders
+ */
+export const getYarnPurchaseOrders = async (params = {}) => {
+  try {
+    const { status, limit = 50 } = params;
+    
+    // Set default date range (last 1 year if not specified to get all recent purchase orders)
+    const endDate = new Date();
+    const startDate = new Date();
+    startDate.setFullYear(startDate.getFullYear() - 1); // Default to last 1 year to get all purchase orders
+    
+    // Ensure dates are valid before passing
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+      throw new Error('Failed to create valid date range');
+    }
+    
+    let queryParams = {
+      startDate: startDate.toISOString(),
+      endDate: endDate.toISOString()
+    };
+    
+    if (status) {
+      queryParams.statusCode = status;
+    }
+    
+    const purchaseOrders = await yarnPurchaseOrderService.getPurchaseOrders(queryParams);
+    const orders = Array.isArray(purchaseOrders) ? purchaseOrders : [];
+    const limitedOrders = orders.slice(0, parseInt(limit) || 50);
+    
+    if (orders.length === 0) {
+      return generateHTMLResponse('No Purchase Orders Found', 'No yarn purchase orders found.');
+    }
+    
+    const totalCount = orders.length;
+    const statusCounts = {};
+    orders.forEach(po => {
+      const poStatus = po.currentStatus || po.status || 'Unknown';
+      statusCounts[poStatus] = (statusCounts[poStatus] || 0) + 1;
+    });
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🛒 Yarn Purchase Orders${status ? ` - ${status}` : ''}</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Purchase Orders</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Status Types</div>
+            <div class="kpi-value">${Object.keys(statusCounts).length}</div>
+            <div class="kpi-change">Unique Statuses</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Purchase Orders List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>PO Number</th>
+                  <th>Create Date</th>
+                  <th>Supplier</th>
+                  <th>Total Amount</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${limitedOrders.map((po) => `
+                  <tr>
+                    <td>${po.poNumber || 'N/A'}</td>
+                    <td>${po.createDate ? new Date(po.createDate).toLocaleDateString() : 'N/A'}</td>
+                    <td>${po.supplier?.brandName || po.supplier || 'N/A'}</td>
+                    <td>₹${(po.totalAmount || 0).toLocaleString()}</td>
+                    <td>${po.currentStatus || po.status || 'N/A'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} purchase orders${totalCount > limitedOrders.length ? ` (showing ${limitedOrders.length} of ${totalCount})` : ''}.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnPurchaseOrders:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve purchase orders: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn types
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with yarn types
+ */
+export const getYarnTypes = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const yarnTypes = await yarnTypeService.queryYarnTypes({}, { limit: parseInt(limit) || 50 });
+    
+    if (!yarnTypes.results || yarnTypes.results.length === 0) {
+      return generateHTMLResponse('No Yarn Types Found', 'No yarn types found in the system.');
+    }
+    
+    // Calculate summary statistics
+    const totalCount = yarnTypes.totalResults || yarnTypes.results.length;
+    const activeCount = yarnTypes.results.filter(t => t.status === 'Active' || t.status === 'active').length;
+    const inactiveCount = yarnTypes.results.filter(t => t.status === 'Inactive' || t.status === 'inactive').length;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🧵 Yarn Types</h3>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Yarn Types</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Types</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Inactive Types</div>
+            <div class="kpi-value">${inactiveCount.toLocaleString()}</div>
+            <div class="kpi-change">Not Active</div>
+          </div>
+        </div>
+        
+        <!-- Yarn Types Table -->
+        <div class="chart-container">
+          <h4>📋 Yarn Types List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Created At</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${yarnTypes.results.map((type) => `
+                  <tr>
+                    <td><strong>${type.name || 'N/A'}</strong></td>
+                    <td>${type.createdAt ? new Date(type.createdAt).toLocaleString() : 'N/A'}</td>
+                    <td><span style="background: ${type.status === 'active' ? '#d4edda' : '#f8d7da'}; padding: 4px 8px; border-radius: 4px; font-weight: 500; text-transform: capitalize;">${type.status || 'N/A'}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} yarn types${yarnTypes.totalResults > yarnTypes.results.length ? ` (showing ${yarnTypes.results.length} of ${yarnTypes.totalResults})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnTypes:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve yarn types: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn suppliers/brands
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with suppliers
+ */
+export const getYarnSuppliers = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const suppliers = await supplierService.querySuppliers({}, { limit: parseInt(limit) || 50 });
+    
+    if (!suppliers.results || suppliers.results.length === 0) {
+      return generateHTMLResponse('No Suppliers Found', 'No yarn suppliers found in the system.');
+    }
+    
+    // Calculate summary statistics
+    const totalCount = suppliers.totalResults || suppliers.results.length;
+    const activeCount = suppliers.results.filter(s => s.status === 'Active' || s.status === 'active').length;
+    const inactiveCount = suppliers.results.filter(s => s.status === 'Inactive' || s.status === 'inactive').length;
+    const brands = [...new Set(suppliers.results.map(s => s.brandName).filter(Boolean))];
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🏷️ Yarn Suppliers/Brands</h3>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Suppliers</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Suppliers</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Unique Brands</div>
+            <div class="kpi-value">${brands.length}</div>
+            <div class="kpi-change">Brand Count</div>
+          </div>
+        </div>
+        
+        <!-- Suppliers Table -->
+        <div class="chart-container">
+          <h4>📋 Suppliers List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Supplier Name</th>
+                  <th>Brand</th>
+                  <th>Contact</th>
+                  <th>Created At</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${suppliers.results.map((supplier) => `
+                  <tr>
+                    <td><strong>${supplier.supplierName || 'N/A'}</strong></td>
+                    <td>${supplier.brandName || 'N/A'}</td>
+                    <td>${supplier.contactPerson || supplier.email || 'N/A'}</td>
+                    <td>${supplier.createdAt ? new Date(supplier.createdAt).toLocaleString() : 'N/A'}</td>
+                    <td><span style="background: ${supplier.status === 'active' ? '#d4edda' : '#f8d7da'}; padding: 4px 8px; border-radius: 4px; font-weight: 500; text-transform: capitalize;">${supplier.status || 'N/A'}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} suppliers${suppliers.totalResults > suppliers.results.length ? ` (showing ${suppliers.results.length} of ${suppliers.totalResults})` : ''} representing ${brands.length} unique brands with ${activeCount} active suppliers.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnSuppliers:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve suppliers: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn count sizes
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with count sizes
+ */
+export const getYarnCountSizes = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const countSizes = await countSizeService.queryCountSizes({}, { limit: parseInt(limit) || 50 });
+    
+    if (!countSizes.results || countSizes.results.length === 0) {
+      return generateHTMLResponse('No Count Sizes Found', 'No yarn count sizes found in the system.');
+    }
+    
+    // Calculate summary statistics
+    const totalCount = countSizes.totalResults || countSizes.results.length;
+    const activeCount = countSizes.results.filter(s => s.status === 'Active' || s.status === 'active').length;
+    const inactiveCount = countSizes.results.filter(s => s.status === 'Inactive' || s.status === 'inactive').length;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📏 Yarn Count Sizes</h3>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Count Sizes</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Sizes</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Inactive Sizes</div>
+            <div class="kpi-value">${inactiveCount.toLocaleString()}</div>
+            <div class="kpi-change">Not Active</div>
+          </div>
+        </div>
+        
+        <!-- Count Sizes Table -->
+        <div class="chart-container">
+          <h4>📋 Count Sizes List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Created At</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${countSizes.results.map((size) => `
+                  <tr>
+                    <td><strong>${size.name || 'N/A'}</strong></td>
+                    <td>${size.createdAt ? new Date(size.createdAt).toLocaleString() : 'N/A'}</td>
+                    <td><span style="background: ${size.status === 'active' ? '#d4edda' : '#f8d7da'}; padding: 4px 8px; border-radius: 4px; font-weight: 500; text-transform: capitalize;">${size.status || 'N/A'}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} count sizes${countSizes.totalResults > countSizes.results.length ? ` (showing ${countSizes.results.length} of ${countSizes.totalResults})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnCountSizes:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve count sizes: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn colors
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with colors
+ */
+export const getYarnColors = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const colors = await colorService.queryColors({}, { limit: parseInt(limit) || 50 });
+    
+    if (!colors.results || colors.results.length === 0) {
+      return generateHTMLResponse('No Colors Found', 'No yarn colors found in the system.');
+    }
+    
+    // Calculate summary statistics
+    const totalCount = colors.totalResults || colors.results.length;
+    const activeCount = colors.results.filter(c => c.status === 'Active' || c.status === 'active').length;
+    const inactiveCount = colors.results.filter(c => c.status === 'Inactive' || c.status === 'inactive').length;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🎨 Yarn Colors</h3>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Colors</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Colors</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Inactive Colors</div>
+            <div class="kpi-value">${inactiveCount.toLocaleString()}</div>
+            <div class="kpi-change">Not Active</div>
+          </div>
+        </div>
+        
+        <!-- Colors Table -->
+        <div class="chart-container">
+          <h4>📋 Colors List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Color Code</th>
+                  <th>Pantone Name</th>
+                  <th>Created At</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${colors.results.map((color) => `
+                  <tr>
+                    <td><strong>${color.name || 'N/A'}</strong></td>
+                    <td>${color.colorCode || 'N/A'}</td>
+                    <td>${color.pantoneName || 'N/A'}</td>
+                    <td>${color.createdAt ? new Date(color.createdAt).toLocaleString() : 'N/A'}</td>
+                    <td><span style="background: ${color.status === 'active' ? '#d4edda' : '#f8d7da'}; padding: 4px 8px; border-radius: 4px; font-weight: 500; text-transform: capitalize;">${color.status || 'N/A'}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} colors${colors.totalResults > colors.results.length ? ` (showing ${colors.results.length} of ${colors.totalResults})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnColors:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve colors: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn blends
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with blends
+ */
+export const getYarnBlends = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const blends = await blendService.queryBlends({}, { limit: parseInt(limit) || 50 });
+    
+    if (!blends.results || blends.results.length === 0) {
+      return generateHTMLResponse('No Blends Found', 'No yarn blends found in the system.');
+    }
+    
+    // Calculate summary statistics
+    const totalCount = blends.totalResults || blends.results.length;
+    const activeCount = blends.results.filter(b => b.status === 'Active' || b.status === 'active').length;
+    const inactiveCount = blends.results.filter(b => b.status === 'Inactive' || b.status === 'inactive').length;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🔀 Yarn Blends</h3>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Blends</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Blends</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Inactive Blends</div>
+            <div class="kpi-value">${inactiveCount.toLocaleString()}</div>
+            <div class="kpi-change">Not Active</div>
+          </div>
+        </div>
+        
+        <!-- Blends Table -->
+        <div class="chart-container">
+          <h4>📋 Blends List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Created At</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${blends.results.map((blend) => `
+                  <tr>
+                    <td><strong>${blend.name || 'N/A'}</strong></td>
+                    <td>${blend.createdAt ? new Date(blend.createdAt).toLocaleString() : 'N/A'}</td>
+                    <td><span style="background: ${blend.status === 'active' ? '#d4edda' : '#f8d7da'}; padding: 4px 8px; border-radius: 4px; font-weight: 500; text-transform: capitalize;">${blend.status || 'N/A'}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} blends${blends.totalResults > blends.results.length ? ` (showing ${blends.results.length} of ${blends.totalResults})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnBlends:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve blends: ${error.message}`);
+  }
+};
+
+/**
+ * Get raw materials
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with raw materials
+ */
+export const getRawMaterials = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const rawMaterials = await rawMaterialService.queryRawMaterials({}, { limit: parseInt(limit) || 50 });
+    
+    if (!rawMaterials.results || rawMaterials.results.length === 0) {
+      return generateHTMLResponse('No Raw Materials Found', 'No raw materials found in the system.');
+    }
+    
+    // Calculate summary statistics
+    const totalCount = rawMaterials.totalResults || rawMaterials.results.length;
+    const activeCount = rawMaterials.results.filter(m => m.status === 'Active' || m.status === 'active').length;
+    const inactiveCount = rawMaterials.results.filter(m => m.status === 'Inactive' || m.status === 'inactive').length;
+    const categories = [...new Set(rawMaterials.results.map(m => m.category).filter(Boolean))];
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📦 Raw Materials</h3>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Materials</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Materials</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Categories</div>
+            <div class="kpi-value">${categories.length}</div>
+            <div class="kpi-change">Unique Categories</div>
+          </div>
+        </div>
+        
+        <!-- Raw Materials Table -->
+        <div class="chart-container">
+          <h4>📋 Raw Materials List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Group Name</th>
+                  <th>Name</th>
+                  <th>Color</th>
+                  <th>Unit</th>
+                  <th>Material Code</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rawMaterials.results.map((material) => `
+                  <tr>
+                    <td>${material.groupName || 'N/A'}</td>
+                    <td>${material.name || 'N/A'}</td>
+                    <td>${material.color || 'N/A'}</td>
+                    <td>${material.unit || 'N/A'}</td>
+                    <td>${material.materialCode || 'N/A'}</td>
+                    <td>${material.status || 'N/A'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} raw materials${rawMaterials.totalResults > rawMaterials.results.length ? ` (showing ${rawMaterials.results.length} of ${rawMaterials.totalResults})` : ''} across ${categories.length} categories with ${activeCount} active items.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getRawMaterials:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve raw materials: ${error.message}`);
+  }
+};
+
+/**
+ * Get processes
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with processes
+ */
+export const getProcesses = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const processes = await processService.queryProcesses({}, { limit: parseInt(limit) || 50 });
+    
+    if (!processes.results || processes.results.length === 0) {
+      return generateHTMLResponse('No Processes Found', 'No processes found in the system.');
+    }
+    
+    // Calculate summary statistics
+    const totalCount = processes.totalResults || processes.results.length;
+    const activeCount = processes.results.filter(p => p.status === 'Active' || p.status === 'active').length;
+    const inactiveCount = processes.results.filter(p => p.status === 'Inactive' || p.status === 'inactive').length;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>⚙️ Processes</h3>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Processes</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Processes</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Inactive Processes</div>
+            <div class="kpi-value">${inactiveCount.toLocaleString()}</div>
+            <div class="kpi-change">Not Active</div>
+          </div>
+        </div>
+        
+        <!-- Processes Table -->
+        <div class="chart-container">
+          <h4>📋 Processes List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Process Name</th>
+                  <th>Process Code</th>
+                  <th>Description</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${processes.results.map((process) => `
+                  <tr>
+                    <td>${process.name || 'N/A'}</td>
+                    <td>${process.processCode || 'N/A'}</td>
+                    <td>${process.description || 'N/A'}</td>
+                    <td>${process.status || 'N/A'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} processes${processes.totalResults > processes.results.length ? ` (showing ${processes.results.length} of ${processes.totalResults})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getProcesses:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve processes: ${error.message}`);
+  }
+};
+
+/**
+ * Get product attributes
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with product attributes
+ */
+export const getProductAttributes = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const attributes = await productAttributeService.queryProductAttributes({}, { limit: parseInt(limit) || 50 });
+    
+    if (!attributes.results || attributes.results.length === 0) {
+      return generateHTMLResponse('No Product Attributes Found', 'No product attributes found in the system.');
+    }
+    
+    // Calculate summary statistics
+    const totalCount = attributes.totalResults || attributes.results.length;
+    const activeCount = attributes.results.filter(a => a.status === 'Active' || a.status === 'active').length;
+    const inactiveCount = attributes.results.filter(a => a.status === 'Inactive' || a.status === 'inactive').length;
+    const types = [...new Set(attributes.results.map(a => a.type).filter(Boolean))];
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📋 Product Attributes</h3>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Attributes</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Attributes</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Attribute Types</div>
+            <div class="kpi-value">${types.length}</div>
+            <div class="kpi-change">Unique Types</div>
+          </div>
+        </div>
+        
+        <!-- Attributes Table -->
+        <div class="chart-container">
+          <h4>📋 Product Attributes List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Attribute Name</th>
+                  <th>Attribute Type</th>
+                  <th>Description</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${attributes.results.map((attr) => `
+                  <tr>
+                    <td>${attr.name || 'N/A'}</td>
+                    <td>${attr.type || 'N/A'}</td>
+                    <td>${attr.description || 'N/A'}</td>
+                    <td>${attr.status || 'N/A'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} product attributes${attributes.totalResults > attributes.results.length ? ` (showing ${attributes.results.length} of ${attributes.totalResults})` : ''} across ${types.length} types with ${activeCount} active items.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getProductAttributes:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve product attributes: ${error.message}`);
+  }
+};
+
+/**
+ * Get categories
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with categories
+ */
+export const getCategories = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const categories = await categoryService.queryCategories({}, { limit: parseInt(limit) || 50 });
+    
+    if (!categories.results || categories.results.length === 0) {
+      return generateHTMLResponse('No Categories Found', 'No categories found in the system.');
+    }
+    
+    const totalCount = categories.totalResults || categories.results.length;
+    const activeCount = categories.results.filter(c => c.status === 'Active' || c.status === 'active').length;
+    const inactiveCount = categories.results.filter(c => c.status === 'Inactive' || c.status === 'inactive').length;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📁 Categories</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Categories</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Categories</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Inactive Categories</div>
+            <div class="kpi-value">${inactiveCount.toLocaleString()}</div>
+            <div class="kpi-change">Not Active</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Categories List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Category Name</th>
+                  <th>Description</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${categories.results.map((category) => `
+                  <tr>
+                    <td>${category.name || 'N/A'}</td>
+                    <td>${category.description || 'N/A'}</td>
+                    <td>${category.status || 'N/A'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} categories${categories.totalResults > categories.results.length ? ` (showing ${categories.results.length} of ${categories.totalResults})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getCategories:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve categories: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn boxes
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with yarn boxes
+ */
+export const getYarnBoxes = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const yarnBoxes = await yarnBoxService.queryYarnBoxes({});
+    const boxes = Array.isArray(yarnBoxes) ? yarnBoxes : [];
+    const limitedBoxes = boxes.slice(0, parseInt(limit) || 50);
+    
+    if (limitedBoxes.length === 0) {
+      return generateHTMLResponse('No Yarn Boxes Found', 'No yarn boxes found in the system.');
+    }
+    
+    const totalCount = boxes.length;
+    const issuedCount = limitedBoxes.filter(b => b.coneData?.conesIssued === true).length;
+    const notIssuedCount = limitedBoxes.filter(b => b.coneData?.conesIssued === false || !b.coneData?.conesIssued).length;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📦 Yarn Boxes</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Boxes</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Cones Issued</div>
+            <div class="kpi-value">${issuedCount.toLocaleString()}</div>
+            <div class="kpi-change">Boxes with Issued Cones</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Cones Not Issued</div>
+            <div class="kpi-value">${notIssuedCount.toLocaleString()}</div>
+            <div class="kpi-change">Boxes Available</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Yarn Boxes List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Box ID</th>
+                  <th>Yarn Name</th>
+                  <th>PO Number</th>
+                  <th>Shade Code</th>
+                  <th>Storage Location</th>
+                  <th>Cones Issued</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${limitedBoxes.map((box) => `
+                  <tr>
+                    <td>${box.boxId || 'N/A'}</td>
+                    <td>${box.yarnName || 'N/A'}</td>
+                    <td>${box.poNumber || 'N/A'}</td>
+                    <td>${box.shadeCode || 'N/A'}</td>
+                    <td>${box.storageLocation || 'N/A'}</td>
+                    <td>${box.coneData?.conesIssued ? 'Yes' : 'No'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} yarn boxes${totalCount > limitedBoxes.length ? ` (showing ${limitedBoxes.length} of ${totalCount})` : ''} with ${issuedCount} having cones issued and ${notIssuedCount} available.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnBoxes:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve yarn boxes: ${error.message}`);
+  }
+};
+
+/**
+ * Get yarn cones
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with yarn cones
+ */
+export const getYarnCones = async (params = {}) => {
+  try {
+    const { limit = 50 } = params;
+    
+    const yarnCones = await yarnConeService.queryYarnCones({});
+    const cones = Array.isArray(yarnCones) ? yarnCones : [];
+    const limitedCones = cones.slice(0, parseInt(limit) || 50);
+    
+    if (limitedCones.length === 0) {
+      return generateHTMLResponse('No Yarn Cones Found', 'No yarn cones found in the system.');
+    }
+    
+    const totalCount = cones.length;
+    const issuedCount = limitedCones.filter(c => c.issueStatus === 'issued').length;
+    const availableCount = limitedCones.filter(c => c.issueStatus !== 'issued' || !c.issueStatus).length;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🧵 Yarn Cones</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Cones</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Issued Cones</div>
+            <div class="kpi-value">${issuedCount.toLocaleString()}</div>
+            <div class="kpi-change">Already Issued</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Available Cones</div>
+            <div class="kpi-value">${availableCount.toLocaleString()}</div>
+            <div class="kpi-change">Available for Issue</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Yarn Cones List</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Barcode</th>
+                  <th>Yarn Name</th>
+                  <th>Box ID</th>
+                  <th>PO Number</th>
+                  <th>Issue Status</th>
+                  <th>Storage ID</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${limitedCones.map((cone) => `
+                  <tr>
+                    <td>${cone.barcode || 'N/A'}</td>
+                    <td>${cone.yarnName || 'N/A'}</td>
+                    <td>${cone.boxId || 'N/A'}</td>
+                    <td>${cone.poNumber || 'N/A'}</td>
+                    <td>${cone.issueStatus || 'Available'}</td>
+                    <td>${cone.coneStorageId || 'N/A'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} yarn cones${totalCount > limitedCones.length ? ` (showing ${limitedCones.length} of ${totalCount})` : ''} with ${issuedCount} issued and ${availableCount} available.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getYarnCones:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve yarn cones: ${error.message}`);
+  }
+};
+
+/**
+ * Get storage slots
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with storage slots
+ */
+export const getStorageSlots = async (params = {}) => {
+  try {
+    const { limit = 100, page = 1 } = params;
+    const currentPage = parseInt(page) || 1;
+    const pageLimit = parseInt(limit) || 100;
+    
+    const storageSlots = await storageSlotService.queryStorageSlots({ 
+      limit: pageLimit,
+      page: currentPage
+    });
+    
+    if (!storageSlots.results || storageSlots.results.length === 0) {
+      return generateHTMLResponse('No Storage Slots Found', 'No storage slots found in the system.');
+    }
+    
+    const totalCount = storageSlots.totalResults || storageSlots.results.length;
+    const totalPages = storageSlots.totalPages || Math.ceil(totalCount / pageLimit);
+    const activeCount = storageSlots.results.filter(s => s.isActive === true).length;
+    const inactiveCount = storageSlots.results.filter(s => s.isActive === false).length;
+    const zones = [...new Set(storageSlots.results.map(s => s.zoneCode).filter(Boolean))];
+    
+    // Generate pagination HTML
+    const paginationHTML = generatePaginationHTML(currentPage, totalPages, totalCount, 'storage slots');
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🏢 Storage Slots</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Slots</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Active Slots</div>
+            <div class="kpi-value">${activeCount.toLocaleString()}</div>
+            <div class="kpi-change">Currently Active</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Zones</div>
+            <div class="kpi-value">${zones.length}</div>
+            <div class="kpi-change">Storage Zones</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📋 Storage Slots List ${totalPages > 1 ? `(Page ${currentPage} of ${totalPages})` : ''}</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Zone</th>
+                  <th>Shelf</th>
+                  <th>Floor</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${storageSlots.results.map((slot) => `
+                  <tr>
+                    <td>${slot.zoneCode || 'N/A'}</td>
+                    <td>${slot.shelfNumber || 'N/A'}</td>
+                    <td>${slot.floorNumber || 'N/A'}</td>
+                    <td>${slot.isActive ? 'Active' : 'Inactive'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        ${paginationHTML}
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} storage slots${totalPages > 1 ? ` (showing page ${currentPage} of ${totalPages}, ${storageSlots.results.length} items per page)` : ''} across ${zones.length} zones with ${activeCount} active slots.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getStorageSlots:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve storage slots: ${error.message}`);
+  }
+};
+
+/**
+ * Get production orders
+ * @param {Object} params - Parameters with optional orderId or status
+ * @returns {Promise<string>} HTML string with production orders
+ */
+export const getProductionOrders = async (params = {}) => {
+  try {
+    const { orderId, status, limit = 20 } = params;
+    
+    // Note: This is a placeholder - adjust based on actual production service API
+    // You may need to check the production service structure
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🏭 Production Orders</h3>
+        <div class="response-content">
+          <p>Production order data is being integrated. Please check the production dashboard for detailed information.</p>
+          <p>You can ask: "show me production dashboard" for comprehensive production data.</p>
+        </div>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getProductionOrders:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve production orders: ${error.message}`);
+  }
+};
+
+/**
+ * Get production dashboard
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with production dashboard
+ */
+export const getProductionDashboard = async (params = {}) => {
+  try {
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🏭 Production Dashboard</h3>
+        <div class="response-content">
+          <p>Production dashboard data is being integrated. This feature will provide comprehensive production analytics including:</p>
+          <ul>
+            <li>Order status tracking</li>
+            <li>Floor-wise production statistics</li>
+            <li>Quality metrics</li>
+            <li>Efficiency reports</li>
+          </ul>
+          <p>Please use the production module in the application for detailed production data.</p>
+        </div>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getProductionDashboard:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve production dashboard: ${error.message}`);
+  }
+};
+
+/**
+ * Get orders
+ * @param {Object} params - Parameters with optional orderId or status
+ * @returns {Promise<string>} HTML string with orders
+ */
+export const getOrders = async (params = {}) => {
+  try {
+    const { orderId, status, limit = 20 } = params;
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>📋 Orders</h3>
+        <div class="response-content">
+          <p>Order data is being integrated. This feature will provide order information including:</p>
+          <ul>
+            <li>Order status</li>
+            <li>Order details</li>
+            <li>Order tracking</li>
+          </ul>
+          <p>Please use the orders module in the application for detailed order data.</p>
+        </div>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getOrders:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve orders: ${error.message}`);
+  }
+};
+
+/**
+ * Get sales data with filters
+ * @param {Object} params - Parameters (city, category, productName, storeName, dateFrom, dateTo, page, limit)
+ * @returns {Promise<string>} HTML string with sales data
+ */
+export const getSalesData = async (params = {}) => {
+  try {
+    console.log(`[getSalesData] Called with params:`, JSON.stringify(params));
+    const { limit = 50, page = 1, city, category, productName, storeName, dateFrom, dateTo } = params;
+    const currentPage = parseInt(page) || 1;
+    const pageLimit = parseInt(limit) || 50;
+    
+    console.log(`[getSalesData] Parsed params - city: ${city}, page: ${currentPage}, limit: ${pageLimit}`);
+    
+    // Build filter
+    const filter = {};
+    
+    // Check city first to provide better error messages
+    if (city) {
+      const cityName = city.trim();
+      console.log(`[getSalesData] Searching for stores in city: ${cityName}`);
+      // Check if stores exist in this city (case-insensitive search)
+      const storesInCity = await Store.find({ city: { $regex: cityName, $options: 'i' } }).select('_id storeName city').lean();
+      console.log(`[getSalesData] Found ${storesInCity.length} stores in ${cityName}`);
+      if (storesInCity.length === 0) {
+        // Try to find similar city names for suggestions
+        const allCities = await Store.distinct('city');
+        const similarCities = allCities.filter(c => 
+          c && c.toLowerCase().includes(cityName.toLowerCase()) || 
+          cityName.toLowerCase().includes(c.toLowerCase())
+        ).slice(0, 5);
+        
+        let suggestionMsg = `No stores found in "${cityName}".`;
+        if (similarCities.length > 0) {
+          suggestionMsg += ` Did you mean: ${similarCities.join(', ')}?`;
+        } else {
+          suggestionMsg += ` Available cities include: ${allCities.slice(0, 10).join(', ')}${allCities.length > 10 ? '...' : ''}`;
+        }
+        
+        return generateHTMLResponse('No Stores Found', suggestionMsg);
+      }
+      filter.city = cityName;
+      console.log(`[getSalesData] Set filter.city = ${cityName}`);
+    }
+    
+    if (category) {
+      filter.category = category;
+      console.log(`[getSalesData] Set filter.category = ${category}`);
+    }
+    
+    if (productName) {
+      const searchTerm = productName.trim();
+      console.log(`[getSalesData] Searching for product: "${searchTerm}"`);
+      
+      // Search across multiple fields: name, softwareCode, styleCode, internalCode, etc.
+      const productSearchFilter = {
+        $or: [
+          { name: { $regex: searchTerm, $options: 'i' } },
+          { softwareCode: { $regex: searchTerm, $options: 'i' } },
+          { styleCode: { $regex: searchTerm, $options: 'i' } },
+          { internalCode: { $regex: searchTerm, $options: 'i' } },
+          { vendorCode: { $regex: searchTerm, $options: 'i' } },
+          { factoryCode: { $regex: searchTerm, $options: 'i' } },
+          { eanCode: { $regex: searchTerm, $options: 'i' } },
+          { description: { $regex: searchTerm, $options: 'i' } }
+        ]
+      };
+      
+      // Try to find exact or partial match
+      let product = await Product.findOne(productSearchFilter).select('_id name softwareCode styleCode').lean();
+      
+      if (!product) {
+        // If no match found, try splitting the search term and searching for parts
+        const searchParts = searchTerm.split(/\s+/).filter(part => part.length > 2);
+        if (searchParts.length > 1) {
+          const partialFilter = {
+            $or: searchParts.map(part => ({
+              $or: [
+                { name: { $regex: part, $options: 'i' } },
+                { softwareCode: { $regex: part, $options: 'i' } },
+                { styleCode: { $regex: part, $options: 'i' } }
+              ]
+            }))
+          };
+          product = await Product.findOne(partialFilter).select('_id name softwareCode styleCode').lean();
+        }
+      }
+      
+      if (product) {
+        filter.materialCode = product._id;
+        console.log(`[getSalesData] Found product: ${product.name || product.softwareCode || product.styleCode} (ID: ${product._id})`);
+      } else {
+        // Provide suggestions for similar product names
+        const allProducts = await Product.find({})
+          .select('name softwareCode styleCode')
+          .limit(50)
+          .lean();
+        
+        // Find products with similar names
+        const searchLower = searchTerm.toLowerCase();
+        const suggestions = allProducts
+          .filter(p => {
+            const name = (p.name || '').toLowerCase();
+            const code = (p.softwareCode || p.styleCode || '').toLowerCase();
+            return name.includes(searchLower) || 
+                   searchLower.includes(name) ||
+                   code.includes(searchLower) ||
+                   name.split(/\s+/).some(word => word.startsWith(searchLower.substring(0, 3))) ||
+                   searchTerm.split(/\s+/).some(word => name.includes(word.toLowerCase()));
+          })
+          .slice(0, 5)
+          .map(p => p.name || p.softwareCode || p.styleCode || 'Unknown');
+        
+        let errorMsg = `Product "${productName}" not found in the system.`;
+        if (suggestions.length > 0) {
+          errorMsg += ` Did you mean: ${suggestions.join(', ')}?`;
+        } else {
+          errorMsg += ` Try searching with product code or a different name.`;
+        }
+        
+        return generateHTMLResponse('Product Not Found', errorMsg);
+      }
+    }
+    
+    if (storeName) {
+      // Find store by name or ID
+      const store = await Store.findOne({
+        $or: [
+          { storeName: { $regex: storeName, $options: 'i' } },
+          { storeId: { $regex: storeName, $options: 'i' } }
+        ]
+      }).select('_id').lean();
+      
+      if (store) {
+        filter.plant = store._id;
+        console.log(`[getSalesData] Found store, set filter.plant`);
+      } else {
+        return generateHTMLResponse('Store Not Found', `Store "${storeName}" not found in the system.`);
+      }
+    }
+    
+    if (dateFrom) {
+      filter.dateFrom = dateFrom;
+      console.log(`[getSalesData] Set filter.dateFrom = ${dateFrom}`);
+    }
+    
+    if (dateTo) {
+      filter.dateTo = dateTo;
+      console.log(`[getSalesData] Set filter.dateTo = ${dateTo}`);
+    }
+    
+    console.log(`[getSalesData] Calling salesService.querySales with filter:`, JSON.stringify(filter));
+    const sales = await salesService.querySales(filter, { 
+      limit: pageLimit,
+      page: currentPage,
+      sortBy: 'date:desc'
+    });
+    console.log(`[getSalesData] Query returned ${sales.results?.length || 0} results, total: ${sales.totalResults || 0}`);
+    
+    if (!sales.results || sales.results.length === 0) {
+      // Provide more specific error message
+      let errorMsg = 'No sales records found matching the criteria.';
+      let suggestions = [];
+      
+      if (city) {
+        // Re-check stores to provide helpful message
+        const storesInCity = await Store.find({ city: { $regex: city.trim(), $options: 'i' } }).select('storeName city').limit(5).lean();
+        if (storesInCity.length > 0) {
+          errorMsg = `No sales records found for stores in "${city}". Found ${storesInCity.length} store(s) in this city but no sales data.`;
+          suggestions.push(`Stores found: ${storesInCity.map(s => s.storeName || s.storeId).join(', ')}`);
+          suggestions.push('Try a different date range or check if sales data has been imported for these stores.');
+        } else {
+          errorMsg = `No stores found in "${city}". Please check the city name spelling.`;
+          suggestions.push('Try searching with different city names like: Mumbai, Delhi, Bangalore, etc.');
+        }
+      } else if (productName) {
+        // Check if product exists but has no sales
+        const productCheck = await Product.findOne({
+          $or: [
+            { name: { $regex: productName.trim(), $options: 'i' } },
+            { softwareCode: { $regex: productName.trim(), $options: 'i' } },
+            { styleCode: { $regex: productName.trim(), $options: 'i' } }
+          ]
+        }).select('name softwareCode').lean();
+        
+        if (productCheck) {
+          errorMsg = `Product "${productCheck.name || productCheck.softwareCode || productName}" exists in the catalog but has no sales records.`;
+          suggestions.push('This product may not have been sold yet, or sales data may not have been imported.');
+          suggestions.push('Try searching for a different product or check if sales data has been imported.');
+        } else {
+          errorMsg = `No sales records found for product "${productName}".`;
+          suggestions.push('Try searching with a different product name or check the product catalog.');
+        }
+      } else if (storeName) {
+        errorMsg = `No sales records found for store "${storeName}".`;
+        suggestions.push('Try searching with store ID or a different store name.');
+      } else if (dateFrom || dateTo) {
+        errorMsg = `No sales records found for the specified date range.`;
+        suggestions.push('Try adjusting the date range or remove date filters to see all sales data.');
+      } else {
+        suggestions.push('Try adding filters like city, product name, or date range.');
+      }
+      
+      const suggestionsHTML = suggestions.length > 0 ? `<ul style="margin-top: 10px; padding-left: 20px;">${suggestions.map(s => `<li>${s}</li>`).join('')}</ul>` : '';
+      
+      return generateHTMLResponse('No Sales Data Found', `${errorMsg}${suggestionsHTML}`);
+    }
+    
+    const totalCount = sales.totalResults || 0;
+    const totalPages = sales.totalPages || 1;
+    
+    // Calculate summary statistics
+    const totalQuantity = sales.results.reduce((sum, sale) => sum + (sale.quantity || 0), 0);
+    const totalNSV = sales.results.reduce((sum, sale) => sum + (sale.nsv || 0), 0);
+    const totalGSV = sales.results.reduce((sum, sale) => sum + (sale.gsv || 0), 0);
+    const totalDiscount = sales.results.reduce((sum, sale) => sum + (sale.discount || 0), 0);
+    
+    const filterInfo = [];
+    if (city) filterInfo.push(`City: ${city}`);
+    if (category) filterInfo.push(`Category: ${category}`);
+    if (productName) filterInfo.push(`Product: ${productName}`);
+    if (storeName) filterInfo.push(`Store: ${storeName}`);
+    if (dateFrom || dateTo) {
+      const dateRange = [];
+      if (dateFrom) dateRange.push(`From: ${new Date(dateFrom).toLocaleDateString()}`);
+      if (dateTo) dateRange.push(`To: ${new Date(dateTo).toLocaleDateString()}`);
+      filterInfo.push(dateRange.join(' '));
+    }
+    const filterText = filterInfo.length > 0 ? ` (Filtered: ${filterInfo.join(', ')})` : '';
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>💰 Sales Data${filterText}</h3>
+        
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Records</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">${filterInfo.length > 0 ? 'Filtered Results' : 'All Sales'}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Quantity</div>
+            <div class="kpi-value">${totalQuantity.toLocaleString()}</div>
+            <div class="kpi-change">Units Sold</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total NSV</div>
+            <div class="kpi-value">₹${totalNSV.toLocaleString()}</div>
+            <div class="kpi-change">Net Sales Value</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total GSV</div>
+            <div class="kpi-value">₹${totalGSV.toLocaleString()}</div>
+            <div class="kpi-change">Gross Sales Value</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Discount</div>
+            <div class="kpi-value">₹${totalDiscount.toLocaleString()}</div>
+            <div class="kpi-change">Discount Amount</div>
+          </div>
+        </div>
+        
+        <div class="chart-container">
+          <h4>📊 Sales Records ${totalPages > 1 ? `(Page ${currentPage} of ${totalPages})` : ''}</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Store</th>
+                  <th>Product</th>
+                  <th>Category</th>
+                  <th>Quantity</th>
+                  <th>MRP</th>
+                  <th>Discount</th>
+                  <th>GSV</th>
+                  <th>NSV</th>
+                  <th>Tax</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${sales.results.map((sale) => `
+                  <tr>
+                    <td>${sale.date ? new Date(sale.date).toLocaleDateString() : 'N/A'}</td>
+                    <td>${sale.plant?.storeName || sale.plant?.storeId || 'N/A'}</td>
+                    <td>${sale.materialCode?.name || sale.materialCode?.styleCode || 'N/A'}</td>
+                    <td>${sale.materialCode?.category?.name || 'Uncategorized'}</td>
+                    <td>${(sale.quantity || 0).toLocaleString()}</td>
+                    <td>₹${(sale.mrp || 0).toLocaleString()}</td>
+                    <td>₹${(sale.discount || 0).toLocaleString()}</td>
+                    <td>₹${(sale.gsv || 0).toLocaleString()}</td>
+                    <td>₹${(sale.nsv || 0).toLocaleString()}</td>
+                    <td>₹${(sale.totalTax || 0).toLocaleString()}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} sales records${filterText}${totalPages > 1 ? ` (showing page ${currentPage} of ${totalPages}, ${sales.results.length} items per page)` : ''}.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getSalesData:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve sales data: ${error.message}`);
+  }
+};
+
+/**
  * Execute AI tool based on detected intent
  * @param {Object} intent - Detected intent object
  * @returns {Promise<string>} HTML response
@@ -2119,16 +7061,23 @@ export const getStoreAnalysisByName = async (params = {}) => {
 export const executeAITool = async (intent) => {
   try {
     switch (intent.action) {
+      // Existing actions
       case 'getTopProducts':
         return await getTopProducts(intent.params.city);
       case 'getProductCount':
         return await getProductCount();
+      case 'getProductsList':
+        return await getProductsList(intent.params);
+      case 'getStoresList':
+        return await getStoresList(intent.params);
       case 'getTopProductsInCity':
         return await getTopProductsInCity(intent.params.city);
       case 'getSalesReport':
         return await getSalesReport(intent.params);
       case 'getAnalyticsDashboard':
         return await getAnalyticsDashboard(intent.params);
+      case 'getBrandPerformance':
+        return await getBrandPerformance(intent.params);
       case 'getStoreAnalysis':
         return await getStoreAnalysis(intent.params);
       case 'getProductForecast':
@@ -2139,6 +7088,70 @@ export const executeAITool = async (intent) => {
         return await getProductAnalysis(intent.params);
       case 'getStoreAnalysisByName':
         return await getStoreAnalysisByName(intent.params);
+      // New machine actions
+      case 'getMachineStatistics':
+        return await getMachineStatistics();
+      case 'getMachinesByStatus':
+        return await getMachinesByStatus(intent.params);
+      case 'getMachinesByFloor':
+        return await getMachinesByFloor(intent.params);
+      // New yarn actions
+      case 'getYarnCatalog':
+        return await getYarnCatalog(intent.params);
+      case 'getYarnInventory':
+        return await getYarnInventory(intent.params);
+      case 'getLiveInventory':
+        return await getLiveInventory(intent.params);
+      case 'getRecentPOStatus':
+        return await getRecentPOStatus(intent.params);
+      case 'getYarnTransactions':
+        return await getYarnTransactions(intent.params);
+      case 'getYarnIssue':
+        return await getYarnIssue(intent.params);
+      case 'getYarnReturn':
+        return await getYarnReturn(intent.params);
+      case 'getYarnRequisitions':
+        return await getYarnRequisitions(intent.params);
+      case 'getYarnPurchaseOrders':
+        return await getYarnPurchaseOrders(intent.params);
+      case 'getYarnTypes':
+        return await getYarnTypes(intent.params);
+      case 'getYarnSuppliers':
+        return await getYarnSuppliers(intent.params);
+      case 'getYarnCountSizes':
+        return await getYarnCountSizes(intent.params);
+      case 'getYarnColors':
+        return await getYarnColors(intent.params);
+      case 'getYarnBlends':
+        return await getYarnBlends(intent.params);
+      // Raw Materials, Processes, Attributes
+      case 'getRawMaterials':
+        return await getRawMaterials(intent.params);
+      case 'getProcesses':
+        return await getProcesses(intent.params);
+      case 'getProductAttributes':
+        return await getProductAttributes(intent.params);
+      case 'getCategories':
+        return await getCategories(intent.params);
+      case 'getYarnBoxes':
+        return await getYarnBoxes(intent.params);
+      case 'getYarnCones':
+        return await getYarnCones(intent.params);
+      case 'getStorageSlots':
+        return await getStorageSlots(intent.params);
+      case 'getArticlesByOrder':
+        return await getArticlesByOrder(intent.params);
+      case 'getArticleById':
+        return await getArticleById(intent.params);
+      // New production and order actions
+      case 'getProductionOrders':
+        return await getProductionOrders(intent.params);
+      case 'getProductionDashboard':
+        return await getProductionDashboard(intent.params);
+      case 'getOrders':
+        return await getOrders(intent.params);
+      case 'getSalesData':
+        return await getSalesData(intent.params);
       default:
         throw new Error(`Unknown action: ${intent.action}`);
     }
@@ -2151,14 +7164,48 @@ export const executeAITool = async (intent) => {
 export default {
   getTopProducts,
   getProductCount,
+  getProductsList,
+  getStoresList,
   getTopProductsInCity,
   getSalesReport,
   getAnalyticsDashboard,
+  getBrandPerformance,
   getStoreAnalysis,
   getProductForecast,
   getCapabilities,
   getProductAnalysis,
   getStoreAnalysisByName,
+  // New exports
+  getMachineStatistics,
+  getMachinesByStatus,
+  getMachinesByFloor,
+  getYarnCatalog,
+  getYarnInventory,
+  getLiveInventory,
+  getRecentPOStatus,
+  getYarnTransactions,
+  getYarnIssue,
+  getYarnReturn,
+  getYarnRequisitions,
+  getYarnPurchaseOrders,
+  getYarnTypes,
+  getYarnSuppliers,
+  getYarnCountSizes,
+  getYarnColors,
+  getYarnBlends,
+  getYarnBoxes,
+  getYarnCones,
+  getRawMaterials,
+  getProcesses,
+  getProductAttributes,
+  getCategories,
+  getStorageSlots,
+  getArticlesByOrder,
+  getArticleById,
+  getProductionOrders,
+  getProductionDashboard,
+  getOrders,
+  getSalesData,
   detectIntent,
   executeAITool
 };
