@@ -18,8 +18,8 @@ mongoose.connect(config.mongoose.url, config.mongoose.options).then(async () => 
   const cronSchedule = process.env.ORDER_SYNC_CRON_SCHEDULE || '*/30 * * * *'; // Every 30 minutes
   orderSyncCronJob = startOrderSyncJob(cronSchedule);
   
-  server = app.listen(config.port, () => {
-    logger.info(`Listening to port ${config.port}`);
+  server = app.listen(config.port, '0.0.0.0', () => {
+    logger.info(`Listening to port ${config.port} on 0.0.0.0 (accessible from network)`);
   });
 });
 
