@@ -373,6 +373,7 @@ export const getYarnIssuedByOrder = async (orderno) => {
  * Optionally filters by date range if start_date and/or end_date are provided.
  */
 export const getAllYarnIssued = async (filters = {}) => {
+  try {
   const mongooseFilter = {
     transactionType: 'yarn_issued',
   };
@@ -391,6 +392,35 @@ export const getAllYarnIssued = async (filters = {}) => {
     }
   }
 
+    console.log(`[getAllYarnIssued] Querying with filter:`, JSON.stringify(mongooseFilter, null, 2));
+    
+    // Diagnostic: Check total transactions and their types
+    const totalTransactions = await YarnTransaction.countDocuments({});
+    console.log(`[getAllYarnIssued] Total transactions in database: ${totalTransactions}`);
+    
+    if (totalTransactions > 0) {
+      const transactionTypes = await YarnTransaction.distinct('transactionType');
+      console.log(`[getAllYarnIssued] Available transaction types in database:`, transactionTypes);
+      
+      // Count by type
+      const typeCounts = await YarnTransaction.aggregate([
+        { $group: { _id: '$transactionType', count: { $sum: 1 } } }
+      ]);
+      console.log(`[getAllYarnIssued] Transaction counts by type:`, JSON.stringify(typeCounts, null, 2));
+      
+      // Get a sample transaction to see actual data structure
+      const sampleTransaction = await YarnTransaction.findOne({}).lean();
+      if (sampleTransaction) {
+        console.log(`[getAllYarnIssued] Sample transaction structure:`, {
+          _id: sampleTransaction._id,
+          transactionType: sampleTransaction.transactionType,
+          orderno: sampleTransaction.orderno,
+          yarnName: sampleTransaction.yarnName,
+          transactionDate: sampleTransaction.transactionDate
+        });
+      }
+    }
+
   let transactions = await YarnTransaction.find(mongooseFilter)
     .populate({
       path: 'yarn',
@@ -399,15 +429,21 @@ export const getAllYarnIssued = async (filters = {}) => {
     .sort({ transactionDate: -1 })
     .lean();
 
+    console.log(`[getAllYarnIssued] Found ${transactions.length} yarn_issued transactions`);
+
   // Fetch production order information for each transaction
   if (transactions.length > 0) {
     const { ProductionOrder } = await import('../../models/production/index.js');
     const orderNumbers = [...new Set(transactions.map(t => t.orderno).filter(Boolean))];
+      
+      console.log(`[getAllYarnIssued] Found ${orderNumbers.length} unique order numbers:`, orderNumbers);
     
     if (orderNumbers.length > 0) {
       const productionOrders = await ProductionOrder.find({
         orderNumber: { $in: orderNumbers }
       }).select('orderNumber currentFloor _id').lean();
+        
+        console.log(`[getAllYarnIssued] Found ${productionOrders.length} production orders`);
       
       const orderMap = {};
       productionOrders.forEach(order => {
@@ -429,9 +465,11 @@ export const getAllYarnIssued = async (filters = {}) => {
 
   // Filter by order number if provided
   if (filters.orderNumber) {
+      const beforeFilterCount = transactions.length;
     transactions = transactions.filter(t => 
       t.orderno && t.orderno.toLowerCase().includes(filters.orderNumber.toLowerCase())
     );
+      console.log(`[getAllYarnIssued] Filtered by orderNumber "${filters.orderNumber}": ${beforeFilterCount} -> ${transactions.length} transactions`);
   }
 
   // Sort by order number (ascending), then by transaction date (descending)
@@ -448,7 +486,12 @@ export const getAllYarnIssued = async (filters = {}) => {
     return dateB - dateA;
   });
 
+    console.log(`[getAllYarnIssued] Returning ${transactions.length} transactions`);
   return transactions;
+  } catch (error) {
+    console.error(`[getAllYarnIssued] Error fetching yarn issued transactions:`, error);
+    throw error;
+  }
 };
 
 

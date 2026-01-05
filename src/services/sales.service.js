@@ -78,7 +78,8 @@ export const querySales = async (filter, options) => {
     }
     
     // Resolve string/number identifiers to ObjectIds
-    if (filter.plant && !Array.isArray(filter.plant)) {
+    // Skip if filter.plant is already a MongoDB query object (e.g., { $in: [...] }) from city filtering
+    if (filter.plant && !Array.isArray(filter.plant) && !filter.plant.$in) {
       // Convert to string for consistent lookup
       const storeId = String(filter.plant).trim();
       const store = await Store.findOne({ storeId: storeId }).select('_id').lean();

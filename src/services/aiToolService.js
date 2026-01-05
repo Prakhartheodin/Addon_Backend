@@ -262,19 +262,93 @@ const detectIntentWithAI = async (question) => {
           {
             "action": "one of: getProductForecast, getProductAnalysis, getStoreAnalysisByName, getTopProducts, getProductCount, getProductsList, getStoresList, getSalesReport, getSalesData, getAnalyticsDashboard, getBrandPerformance, getCapabilities, getMachineStatistics, getMachinesByStatus, getMachinesByFloor, getYarnCatalog, getYarnInventory, getLiveInventory, getRecentPOStatus, getYarnTransactions, getYarnRequisitions, getYarnPurchaseOrders, getYarnIssue, getYarnReturn, getYarnTypes, getYarnSuppliers, getYarnCountSizes, getYarnColors, getYarnBlends, getRawMaterials, getProcesses, getProductAttributes, getProductionOrders, getProductionDashboard, getOrders",
             "params": {
-              "productName": "extracted product name or null",
-              "city": "extracted city name or null", 
-              "storeName": "extracted store name or null",
-              "period": "extracted time period or null",
+              // Common filters
               "limit": "extracted number limit or null",
               "page": "extracted page number (e.g., 'page 2', 'page 3') or null",
+              "status": "extracted status (active, inactive, true, false) or null",
+              
+              // Product filters
+              "productName": "extracted product name or null",
+              "category": "extracted category name or null",
+              
+              // Store filters
+              "city": "extracted city name or null", 
+              "storeName": "extracted store name or null",
+              "storeId": "extracted store ID or null",
+              "bpCode": "extracted BP code or null",
+              "brand": "extracted brand name or null",
+              "state": "extracted state name or null",
+              "pincode": "extracted pincode or null",
+              
+              // Sales filters
+              "period": "extracted time period or null",
+              "dateFrom": "extracted start date or null",
+              "dateTo": "extracted end date or null",
+              
+              // Machine filters
               "machineStatus": "extracted machine status (Active, Under Maintenance, Idle) or null",
               "floor": "extracted floor name or null",
               "machineCode": "extracted machine code or null",
-              "yarnType": "extracted yarn type or null",
+              "machineNumber": "extracted machine number or null",
+              "needleSize": "extracted needle size or null",
+              "model": "extracted machine model or null",
+              
+              // Yarn Type filters
+              "yarnType": "extracted yarn type name or null",
+              "yarnTypeName": "extracted yarn type name or null",
+              "yarnTypeDetails": "extracted yarn type details/subtype or null",
+              "yarnSubtype": "extracted yarn subtype or null",
+              
+              // Yarn Catalog filters
+              "yarnName": "extracted yarn name or null",
               "yarnId": "extracted yarn ID or null",
+              "countSize": "extracted count size or null",
+              "blend": "extracted blend name or null",
+              "colorFamily": "extracted color family or null",
+              "pantonShade": "extracted pantone shade or null",
+              "pantonName": "extracted pantone name or null",
+              "season": "extracted season or null",
+              "hsnCode": "extracted HSN code or null",
+              
+              // Yarn Inventory filters
+              "inventoryStatus": "extracted inventory status (in_stock, low_stock, soon_to_be_low) or null",
+              
+              // Yarn Transaction filters
+              "transactionType": "extracted transaction type (yarn_issued, yarn_blocked, yarn_stocked, internal_transfer, yarn_returned) or null",
+              "transactionDate": "extracted transaction date or null",
+              "yarnId": "extracted yarn ID for yarn transactions filtering or null",
+              "yarnName": "extracted yarn name for yarn transactions filtering or null",
+              "orderno": "extracted order number for yarn transactions filtering or null",
+              "dateFrom": "extracted start date for yarn transactions filtering or null",
+              "dateTo": "extracted end date for yarn transactions filtering or null",
+              
+              // Yarn Purchase Order filters
+              "poNumber": "extracted PO number or null",
+              "supplierName": "extracted supplier name or null",
+              "currentStatus": "extracted PO status (submitted_to_supplier, in_transit, goods_received, qc_pending, po_rejected, po_accepted) or null",
+              
+              // Raw Material filters
+              "groupName": "extracted group name for raw materials filtering or null",
+              "type": "extracted type for raw materials filtering or null",
+              "material": "extracted material name for raw materials filtering or null",
+              "color": "extracted color for raw materials filtering or null",
+              "shade": "extracted shade for raw materials filtering or null",
+              "unit": "extracted unit for raw materials filtering or null",
+              "name": "extracted name for raw materials filtering or null",
+              "mrp": "extracted MRP for raw materials filtering or null",
+              "articleNo": "extracted article number for raw materials filtering or null",
+              
+              // Process filters
+              "processName": "extracted process name or null",
+              "processType": "extracted process type or null",
+              
+              // Product Attribute filters
+              "attributeName": "extracted attribute name or null",
+              "attributeType": "extracted attribute type (select, radio, checkbox, text, textarea) or null",
+              
+              // Order filters
               "orderId": "extracted order ID or null",
-              "status": "extracted status (active, inactive, true, false) or null - for stores filtering"
+              "orderNumber": "extracted order number or null"
             },
             "description": "brief description of what the user wants",
             "confidence": 0.9
@@ -282,24 +356,44 @@ const detectIntentWithAI = async (question) => {
           
           Rules:
           - For yarn catalog: action = "getYarnCatalog" if asking about yarn catalog/list/types
+          - For yarn catalog pagination: action = "getYarnCatalog", extract page parameter (e.g., "yarn catalog page 2", "page 3 yarn catalog", "show yarn catalog page 2")
+          - CRITICAL: When user says "Show yarn catalog page 2" or "yarn catalog page 2", extract page=2 in params
+          - CRITICAL: Always extract the page number when it appears after "page" in yarn catalog queries
+          - For yarn colors: action = "getYarnColors" if asking about yarn colors
+          - For yarn colors pagination: action = "getYarnColors", extract page parameter (e.g., "yarn colors page 2", "page 3 yarn colors")
           - For yarn inventory: action = "getYarnInventory" if asking about yarn inventory/stock/quantity (includes recent PO status)
           - For live inventory: action = "getLiveInventory" if asking about live inventory only (without PO status)
           - For recent PO status: action = "getRecentPOStatus" if asking about recent purchase order status
           - For yarn transactions: action = "getYarnTransactions" if asking about yarn transactions/history
+          - For yarn transactions pagination: action = "getYarnTransactions", extract page parameter (e.g., "yarn transactions page 2", "page 3 yarn transactions")
+          - For yarn transactions filtered by type: action = "getYarnTransactions", extract transactionType parameter (yarn_issued, yarn_blocked, yarn_stocked, internal_transfer, yarn_returned)
+          - For yarn transactions filtered by yarn name: action = "getYarnTransactions", extract yarnName parameter
+          - For yarn transactions filtered by order number: action = "getYarnTransactions", extract orderno parameter
+          - For yarn transactions filtered by date range: action = "getYarnTransactions", extract dateFrom and dateTo parameters
           - For yarn requisitions: action = "getYarnRequisitions" if asking about yarn requisitions/requests
           - For yarn purchase orders: action = "getYarnPurchaseOrders" if asking about yarn purchase orders/PO
           - For yarn issue: action = "getYarnIssue" if asking about yarn issued or yarn issue
           - For yarn return: action = "getYarnReturn" if asking about yarn returned or yarn return
-          - For yarn types: action = "getYarnTypes" if asking about yarn types
-          - For yarn suppliers/brands: action = "getYarnSuppliers" if asking about yarn suppliers or brands
-          - For yarn count sizes: action = "getYarnCountSizes" if asking about yarn count sizes
-          - For yarn colors: action = "getYarnColors" if asking about yarn colors
-          - For yarn blends: action = "getYarnBlends" if asking about yarn blends or just "blends"
+          - For yarn types: action = "getYarnTypes" if asking about yarn types, yarn type details, or yarn subtypes
+          - For yarn suppliers/brands: action = "getYarnSuppliers" if asking about yarn suppliers, yarn brands, or yarn manufacturers
+          - For yarn count sizes: action = "getYarnCountSizes" if asking about yarn count sizes, yarn counts, or yarn sizing
+          - For yarn colors: action = "getYarnColors" if asking about yarn colors, yarn colour, yarn color options, what colors yarn has, what colours are available in yarn, or any variation asking about color/colour in yarn context
+          - For yarn blends: action = "getYarnBlends" if asking about yarn blends, what blends of yarn, yarn blend types, what blends do you have in yarn, or just "blends" when in yarn context
           - For yarn boxes: action = "getYarnBoxes" if asking about yarn boxes
           - For yarn cones: action = "getYarnCones" if asking about yarn cones
           - For categories: action = "getCategories" if asking about product categories
           - For storage slots: action = "getStorageSlots" if asking about storage slots or storage
           - For raw materials: action = "getRawMaterials" if asking about raw materials
+          - For raw materials filtered by group: action = "getRawMaterials", extract groupName parameter
+          - For raw materials filtered by type: action = "getRawMaterials", extract type parameter
+          - For raw materials filtered by brand: action = "getRawMaterials", extract brand parameter
+          - For raw materials filtered by color: action = "getRawMaterials", extract color parameter
+          - For available colors in raw materials: action = "getRawMaterialColors" if asking "what colors are available", "any other colour available", "show me available colors", "what other colors", etc.
+          - CRITICAL: "raw material in white" or "raw materials in [color]" → getRawMaterials with color="[color]" (NOT groupName)
+          - CRITICAL: "any other colour available" or "what colors are available" → getRawMaterialColors (NOT getRawMaterials)
+          - CRITICAL: Common color words: white, black, red, blue, green, yellow, orange, purple, pink, brown, grey, gray, beige, navy, cream, golden, gold, silver, transparent, maroon, olive, khaki, tan, ivory, pearl, coral, teal, turquoise, lime, magenta, cyan, violet, indigo, amber, bronze, copper
+          - For raw materials filtered by material: action = "getRawMaterials", extract material parameter
+          - For raw materials pagination: action = "getRawMaterials", extract page parameter (e.g., "page 2", "page 3")
           - For processes: action = "getProcesses" if asking about processes
           - For product attributes: action = "getProductAttributes" if asking about product attributes or just "attributes"
           - For machine statistics: action = "getMachineStatistics" if asking about machine stats/counts
@@ -330,10 +424,10 @@ const detectIntentWithAI = async (question) => {
           - For stores filtered by city and status: action = "getStoresList", extract both city and status parameters
           
           CRITICAL RULE: NEVER use "getProductAnalysis" for queries containing these keywords: yarn, machine, raw material, process, attribute, blend, supplier, color, count size, type, types, category, categories, box, boxes, cone, cones, storage. 
-          - "yarn types" MUST use action "getYarnTypes"
-          - "yarn suppliers" MUST use action "getYarnSuppliers"  
-          - "yarn colors" MUST use action "getYarnColors"
-          - "yarn blends" MUST use action "getYarnBlends"
+          - "yarn types" or any query asking about yarn types MUST use action "getYarnTypes"
+          - "yarn suppliers" or any query asking about yarn suppliers/brands MUST use action "getYarnSuppliers"  
+          - "yarn colors" or any query asking about colors/colours in yarn context (e.g., "what colors do you have in yarn", "tell me about colours in yarn", "what colours are available in yarn") MUST use action "getYarnColors"
+          - "yarn blends" or any query asking about blends in yarn context (e.g., "what blends of yarn do you have", "tell me about yarn blends", "what yarn blends are available") MUST use action "getYarnBlends"
           - "yarn boxes" MUST use action "getYarnBoxes"
           - "yarn cones" MUST use action "getYarnCones"
           - "categories" MUST use action "getCategories"
@@ -342,6 +436,157 @@ const detectIntentWithAI = async (question) => {
           - "processes" MUST use action "getProcesses"
           - "product attributes" or "attributes" MUST use action "getProductAttributes"
           Use the specific actions listed above instead.
+          
+          NATURAL LANGUAGE UNDERSTANDING FOR YARN CATEGORIES:
+          - When user asks "can you tell me about colours do you have in yarn" → Understand this is asking about yarn colors → getYarnColors
+          - When user asks "what blends of yarn do you have" → Understand this is asking about yarn blends → getYarnBlends
+          - When user asks "what colors do you have in yarn" → Understand this is asking about yarn colors → getYarnColors
+          - When user asks "tell me about yarn colors" → getYarnColors
+          - When user asks "what yarn blends are available" → getYarnBlends
+          - When user asks "what types of yarn" → getYarnTypes
+          - When user asks "what suppliers do you have for yarn" → getYarnSuppliers
+          - When user asks "what count sizes are available in yarn" → getYarnCountSizes
+          - Always look for the category keyword (colors, blends, types, suppliers, count sizes) AND the context (yarn) to determine the correct action
+          - If the query mentions yarn AND a category (color/colour/blend/type/supplier/count size), use the corresponding yarn category action
+          
+          **COMPREHENSIVE NATURAL LANGUAGE EXAMPLES FOR ALL CATEGORIES:**
+          
+          **YARN CATEGORIES - Natural Language Variations:**
+          - "what kinds of yarn do you have" → getYarnTypes
+          - "tell me about yarn varieties" → getYarnTypes
+          - "what types of yarn are available" → getYarnTypes
+          - "show me yarn type options" → getYarnTypes
+          - "what colors can I choose from for yarn" → getYarnColors
+          - "show me yarn color options" → getYarnColors
+          - "what colors do we have in yarn" → getYarnColors
+          - "tell me about yarn color choices" → getYarnColors
+          - "what yarn suppliers work with us" → getYarnSuppliers
+          - "who supplies yarn" → getYarnSuppliers
+          - "show me yarn brands" → getYarnSuppliers
+          - "what suppliers do we have for yarn" → getYarnSuppliers
+          - "what blends are available in yarn" → getYarnBlends
+          - "tell me about yarn blend options" → getYarnBlends
+          - "what yarn blends do you have" → getYarnBlends
+          - "show me available yarn blends" → getYarnBlends
+          - "what count sizes do you have for yarn" → getYarnCountSizes
+          - "show me yarn sizing options" → getYarnCountSizes
+          - "what yarn counts are available" → getYarnCountSizes
+          - "tell me about yarn count sizes" → getYarnCountSizes
+          
+          **YARN MANAGEMENT - Natural Language Variations:**
+          - "how much yarn stock do we have" → getYarnInventory
+          - "what yarn do we have in stock" → getYarnInventory
+          - "show me our yarn inventory" → getYarnInventory
+          - "tell me about yarn inventory" → getYarnInventory
+          - "what's our yarn stock level" → getYarnInventory
+          - "what yarn transactions happened" → getYarnTransactions
+          - "show me yarn history" → getYarnTransactions
+          - "tell me about yarn transactions" → getYarnTransactions
+          - "what yarn activity do we have" → getYarnTransactions
+          - "do we have any yarn orders pending" → getYarnPurchaseOrders
+          - "what's the status of yarn we ordered" → getYarnPurchaseOrders
+          - "show me yarn purchase orders" → getYarnPurchaseOrders
+          - "tell me about yarn orders" → getYarnPurchaseOrders
+          - "show me the yarn catalog" → getYarnCatalog
+          - "what types of yarn are in the catalog" → getYarnCatalog
+          - "list yarn catalog" → getYarnCatalog
+          - "show me yarn list" → getYarnCatalog
+          
+          **STORES - Natural Language Variations:**
+          - "where are our stores" → getStoresList
+          - "show me store locations" → getStoresList
+          - "what stores do we have" → getStoresList
+          - "tell me about our stores" → getStoresList
+          - "list all stores" → getStoresList
+          - "show me store list" → getStoresList
+          - "which stores are in Mumbai" → getStoresList with city="mumbai"
+          - "show me stores in Delhi" → getStoresList with city="delhi"
+          - "what stores are in Bangalore" → getStoresList with city="bangalore"
+          - "where are our stores in Mumbai" → getStoresList with city="mumbai"
+          - "what stores are currently open" → getStoresList with status="active"
+          - "which stores are active" → getStoresList with status="active"
+          - "show me active stores" → getStoresList with status="active"
+          - "what stores are closed" → getStoresList with status="inactive"
+          - "show me inactive stores" → getStoresList with status="inactive"
+          
+          **TOP PRODUCTS - Natural Language Variations:**
+          - "what products sell the most" → getTopProducts
+          - "show me best selling products" → getTopProducts
+          - "what are our top sellers" → getTopProducts
+          - "tell me about top products" → getTopProducts
+          - "which products are selling best" → getTopProducts
+          - "show me popular products" → getTopProducts
+          - "best products in Mumbai" → getTopProducts with city="mumbai"
+          - "top 10 products in Delhi" → getTopProducts with city="delhi", limit=10
+          - "what sells best in Mumbai" → getTopProducts with city="mumbai"
+          - "top selling products in Delhi" → getTopProducts with city="delhi"
+          
+          **MASTER CONSOLE CATEGORIES - Natural Language Variations:**
+          
+          **Processes:**
+          - "what processes do we have" → getProcesses
+          - "show me all processes" → getProcesses
+          - "list the processes" → getProcesses
+          - "tell me about processes" → getProcesses
+          - "what processes are available" → getProcesses
+          
+          **Machines:**
+          - "how many machines are there" → getMachineStatistics
+          - "tell me about our machines" → getMachineStatistics
+          - "what machines do we have" → getMachineStatistics
+          - "show me machine information" → getMachineStatistics
+          - "give me machine stats" → getMachineStatistics
+          - "which machines are working" → getMachinesByStatus with machineStatus="Active"
+          - "what machines are active" → getMachinesByStatus with machineStatus="Active"
+          - "show me active machines" → getMachinesByStatus with machineStatus="Active"
+          - "which machines are idle" → getMachinesByStatus with machineStatus="Idle"
+          - "show me idle machines" → getMachinesByStatus with machineStatus="Idle"
+          - "what machines are on floor 1" → getMachinesByFloor with floor="Floor 1"
+          - "show me machines on knitting floor" → getMachinesByFloor with floor="Knitting"
+          - "which machines are on floor 2" → getMachinesByFloor with floor="Floor 2"
+          
+          **Items/Products (Master Catalog):**
+          - "show me items" → getProductsList
+          - "what items do we have" → getProductsList
+          - "list all items" → getProductsList
+          - "show me the product catalog" → getProductsList
+          - "tell me about items" → getProductsList
+          - "what products are in the catalog" → getProductsList
+          - "show me master catalog" → getProductsList
+          
+          **Raw Materials:**
+          - "what raw materials are available" → getRawMaterials
+          - "show me raw materials" → getRawMaterials
+          - "tell me about raw materials" → getRawMaterials
+          - "list raw materials" → getRawMaterials
+          - "what raw materials do we have" → getRawMaterials
+          - "what raw materials do we have in white" → getRawMaterials with color="white"
+          - "show me white raw materials" → getRawMaterials with color="white"
+          - "raw materials in black" → getRawMaterials with color="black"
+          - "show me raw materials by Packing Material" → getRawMaterials with groupName="Packing Material"
+          - "what raw materials are in Packing Material group" → getRawMaterials with groupName="Packing Material"
+          
+          **Attributes:**
+          - "what attributes can products have" → getProductAttributes
+          - "show me product attributes" → getProductAttributes
+          - "list attributes" → getProductAttributes
+          - "tell me about attributes" → getProductAttributes
+          - "what attributes are available" → getProductAttributes
+          
+          **Categories:**
+          - "what product categories exist" → getCategories
+          - "show me categories" → getCategories
+          - "list categories" → getCategories
+          - "tell me about categories" → getCategories
+          - "what categories do we have" → getCategories
+          
+          **Storage Slots:**
+          - "what storage slots are available" → getStorageSlots
+          - "show me storage" → getStorageSlots
+          - "where can we store items" → getStorageSlots
+          - "list storage slots" → getStorageSlots
+          - "tell me about storage" → getStorageSlots
+          - "what storage do we have" → getStorageSlots
           
           IMPORTANT: 
           - "mumbai", "delhi", "bangalore" etc. are CITIES, not store names
@@ -362,25 +607,59 @@ const detectIntentWithAI = async (question) => {
           - "top 5 products in delhi" → getTopProducts with city="delhi", limit=5
           - "show me machine statistics" → getMachineStatistics
           - "machines on floor 1" → getMachinesByFloor with floor="Floor 1"
-          - "active machines" → getMachinesByStatus with machineStatus="Active"
+          - "active machines" or "what machines are active" → getMachinesByStatus with machineStatus="Active"
+          - "which machines are idle" → getMachinesByStatus with machineStatus="Idle"
+          - "show me machines that are under maintenance" → getMachinesByStatus with machineStatus="Under Maintenance"
           - "show me yarn catalog" → getYarnCatalog
           - "yarn inventory" → getYarnInventory (includes recent PO status)
           - "live inventory" → getLiveInventory (inventory only, no PO status)
           - "recent po status" → getRecentPOStatus
           - "yarn transactions" → getYarnTransactions
+          - "yarn transactions page 2" or "page 2 yarn transactions" → getYarnTransactions with page=2
+          - "yarn transactions type issued" or "yarn issued transactions" → getYarnTransactions with transactionType="yarn_issued"
+          - "yarn transactions for order ORD-001" → getYarnTransactions with orderno="ORD-001"
+          - "yarn transactions from 2024-01-01 to 2024-12-31" → getYarnTransactions with dateFrom and dateTo
           - "yarn issue" or "yarn issued" → getYarnIssue
           - "yarn return" or "yarn returned" → getYarnReturn
           - "articles for order ORD-000001" or "articles by order ORD-000001" → getArticlesByOrder with orderNumber="ORD-000001"
           - "article FC231" or "article ART001" → getArticleById with articleId="FC231" or "ART001"
           - "yarn types" → getYarnTypes
-          - "yarn suppliers" → getYarnSuppliers
-          - "yarn colors" → getYarnColors
+          - "yarn suppliers" or "yarn brands" → getYarnSuppliers
+          - "yarn colors" or "yarn colours" → getYarnColors
           - "yarn blends" or "blends" → getYarnBlends
+          - "can you tell me about colours do you have in yarn" → getYarnColors
+          - "what colors do you have in yarn" → getYarnColors
+          - "what colours are available in yarn" → getYarnColors
+          - "tell me about yarn colors" → getYarnColors
+          - "show me yarn color options" → getYarnColors
+          - "what blends of yarn do you have" → getYarnBlends
+          - "what yarn blends are available" → getYarnBlends
+          - "tell me about yarn blends" → getYarnBlends
+          - "show me yarn blend types" → getYarnBlends
+          - "what types of yarn do you have" → getYarnTypes
+          - "tell me about yarn types" → getYarnTypes
+          - "what yarn suppliers do you have" → getYarnSuppliers
+          - "tell me about yarn suppliers" → getYarnSuppliers
+          - "what yarn brands are available" → getYarnSuppliers
+          - "what count sizes of yarn do you have" → getYarnCountSizes
+          - "tell me about yarn count sizes" → getYarnCountSizes
           - "yarn boxes" → getYarnBoxes
           - "yarn cones" → getYarnCones
           - "categories" or "show me categories" → getCategories
           - "storage slots" or "storage" → getStorageSlots
           - "raw materials" or "show me raw materials" → getRawMaterials
+          - "raw materials by [group name]" or "raw materials by group [group name]" → getRawMaterials with groupName="[group name]"
+          - "raw material in white" or "raw materials in [color]" → getRawMaterials with color="[color]" (NOT groupName - check if it's a color word first)
+          - "raw materials type [type]" or "raw materials of type [type]" → getRawMaterials with type="[type]"
+          - "raw materials brand [brand]" or "raw materials by brand [brand]" → getRawMaterials with brand="[brand]"
+          - "raw materials color [color]" or "[color] raw materials" → getRawMaterials with color="[color]"
+          - "raw materials page 2" or "page 2 raw materials" → getRawMaterials with page=2
+          - CRITICAL: When user says "raw material in white" or "raw materials in [color word]", extract color parameter, NOT groupName. Color words: white, black, red, blue, green, yellow, orange, purple, pink, brown, grey, gray, beige, navy, cream, golden, gold, silver, transparent, maroon, olive, khaki, tan, ivory, pearl, coral, teal, turquoise, lime, magenta, cyan, violet, indigo, amber, bronze, copper
+          - "yarn catalog page 2" or "page 2 yarn catalog" or "show yarn catalog page 2" → getYarnCatalog with page=2
+          - CRITICAL: When extracting page parameter, use the exact number from the query (e.g., "page 2" → page=2, "page 3" → page=3)
+          - "yarn colors page 2" or "page 2 yarn colors" → getYarnColors with page=2
+          - "products page 2" or "items page 2" or "products list page 2" → getProductsList with page=2
+          - "stores page 2" or "stores list page 2" → getStoresList with page=2
           - "processes" or "show me processes" → getProcesses
           - "product attributes" or "attributes" → getProductAttributes
           - "items" or "products list" or "list products" → getProductsList
@@ -398,7 +677,22 @@ const detectIntentWithAI = async (question) => {
           - "production orders" → getProductionOrders
           - "production dashboard" → getProductionDashboard
           
-          CRITICAL: Do NOT use getProductAnalysis for yarn, machine, raw material, process, attribute, or blend queries. Use the specific actions above instead.`
+          CRITICAL: Do NOT use getProductAnalysis for yarn, machine, raw material, process, attribute, or blend queries. Use the specific actions above instead.
+          
+          **CONTEXT-AWARE FOLLOW-UP QUERIES:**
+          - If user asks "which are white", "show me the red ones", "what about black", "any inactive", etc., check if they were previously viewing raw materials, products, stores, or machines
+          - If previous context was raw materials → use getRawMaterials with color filter
+          - If previous context was products → use getProductsList or getProductAnalysis (depending on query)
+          - If previous context was stores → use getStoresList with appropriate filters
+          - If previous context was machines (getMachinesByStatus, getMachineStatistics, getMachinesByFloor) → use getMachinesByStatus with status filter
+          - When in doubt, prefer the most recent context from conversation history
+          - Examples:
+            - Previous: "show me raw materials" → User: "which are white" → getRawMaterials with color="white"
+            - Previous: "raw materials" → User: "show me the black ones" → getRawMaterials with color="black"
+            - Previous: "raw materials" → User: "what about Packing Material" → getRawMaterials with groupName="Packing Material"
+            - Previous: "machines which are active" → User: "any inactive" → getMachinesByStatus with machineStatus="Idle"
+            - Previous: "active machines" → User: "show me idle" → getMachinesByStatus with machineStatus="Idle"
+            - Previous: "machines which are active" → User: "no inactive machines" → getMachinesByStatus with machineStatus="Idle" (will show "No inactive machines found" if none exist)`
         },
         {
           role: 'user',
@@ -453,7 +747,59 @@ const detectIntentWithAI = async (question) => {
  * @returns {Object|null} Intent object or null if no match
  */
 export const detectIntent = async (question) => {
-  const normalizedQuestion = question.toLowerCase().trim();
+  // Normalize: fix common typos
+  let normalizedQuestion = question.trim();
+  normalizedQuestion = normalizedQuestion.replace(/quatity/gi, 'quantity');
+  normalizedQuestion = normalizedQuestion.replace(/invetory/gi, 'inventory');
+  normalizedQuestion = normalizedQuestion.replace(/colour/gi, 'color');
+  normalizedQuestion = normalizedQuestion.toLowerCase();
+  
+  // PRE-CHECK: Handle greetings - return null so conversation service handles it
+  const greetingPatterns = [/^hey$/i, /^hi$/i, /^hello$/i, /^greetings$/i];
+  if (greetingPatterns.some(pattern => pattern.test(normalizedQuestion))) {
+    console.log(`[detectIntent] Detected greeting, returning null for conversation service`);
+    return null; // Let conversation service handle greetings naturally
+  }
+  
+  // PRE-CHECK: Direct yarn color queries
+  const yarnColorPatterns = [
+    /yarn\s+color/i,
+    /yarn\s+colour/i,
+    /tell me.*yarn.*color/i,
+    /show me.*yarn.*color/i,
+    /what.*yarn.*color/i,
+    /about.*yarn.*color/i,
+    /can you tell me.*yarn.*color/i
+  ];
+  
+  if (yarnColorPatterns.some(pattern => pattern.test(normalizedQuestion))) {
+    console.log(`[detectIntent] Detected yarn color query`);
+    return {
+      action: 'getYarnColors',
+      params: {},
+      description: 'Get yarn colors',
+      confidence: 0.95
+    };
+  }
+  
+  // PRE-CHECK: Yarn inventory/quantity queries
+  const yarnInventoryPatterns = [
+    /yarn\s+quantity/i,
+    /yarn\s+inventory/i,
+    /yarn.*quantity.*inventory/i,
+    /yarn.*inventory.*quantity/i,
+    /how much yarn.*inventory/i
+  ];
+  
+  if (yarnInventoryPatterns.some(pattern => pattern.test(normalizedQuestion))) {
+    console.log(`[detectIntent] Detected yarn inventory query`);
+    return {
+      action: 'getYarnInventory',
+      params: {},
+      description: 'Get yarn inventory',
+      confidence: 0.95
+    };
+  }
   
   // CRITICAL: Check regex patterns FIRST for yarn/machine/raw material/process/attribute queries
   // This prevents AI from misclassifying these specific queries
@@ -466,7 +812,7 @@ export const detectIntent = async (question) => {
     const intents = [
       // YARN PATTERNS (Highest Priority - Check First)
       {
-        pattern: /yarn\s+purchase\s+orders?|yarn\s+po|purchase\s+orders?\s+(?:for\s+)?yarn/i,
+        pattern: /yarn\s+purchase\s+orders?|yarn\s+po|purchase\s+orders?\s+(?:for\s+)?yarn|yarn\s+purchased|status\s+of\s+yarn\s+purchased|yarn\s+purchase\s+status|do\s+you\s+order\s+yarn|(?:what|show|tell)\s+me\s+(?:about\s+)?yarn\s+(?:purchase|order|po)/i,
         action: 'getYarnPurchaseOrders',
         extractParams: () => ({}),
         description: 'Get yarn purchase orders'
@@ -478,7 +824,7 @@ export const detectIntent = async (question) => {
         description: 'Get yarn requisitions'
       },
       {
-        pattern: /yarn\s+issue|yarn\s+issued|issued\s+(?:yarn|cones?)/i,
+        pattern: /yarn\s+issue|yarn\s+issued|issued\s+(?:yarn|cones?)|how\s+much\s+yarn\s+(?:has\s+been\s+|was\s+|is\s+)?issued|total\s+yarn\s+issued|yarn\s+(?:has\s+been\s+|was\s+)?issued/i,
         action: 'getYarnIssue',
         extractParams: (match, question) => {
           // Extract order number - handle various formats:
@@ -553,6 +899,16 @@ export const detectIntent = async (question) => {
         description: 'Get products list (Master Catalog Items)'
       },
       {
+        pattern: /show\s+yarn\s+catalog\s+page\s+(\d+)|(?:show|get|list)\s+(?:yarn\s+)?catalog\s+page\s+(\d+)|(?:yarn\s+)?catalog\s+page\s+(\d+)|page\s+(\d+)\s+(?:yarn\s+)?catalog/i,
+        action: 'getYarnCatalog',
+        extractParams: (match) => {
+          const page = parseInt(match[1] || match[2] || match[3] || match[4] || '1');
+          console.log(`[detectIntent] Yarn catalog pagination - Extracted page parameter: ${page} from query, match groups:`, match);
+          return { page };
+        },
+        description: 'Get yarn catalog with pagination'
+      },
+      {
         pattern: /yarn\s+catalog|show\s+yarn\s+catalog|list\s+yarn\s+catalog/i,
         action: 'getYarnCatalog',
         extractParams: () => ({}),
@@ -600,20 +956,47 @@ export const detectIntent = async (question) => {
         extractParams: () => ({}),
         description: 'Get yarn cones'
       },
-      // MACHINE PATTERNS
+      // MACHINE PATTERNS - Status patterns MUST come before floor patterns
       {
-        pattern: /machines?\s+on\s+(?:floor\s+)?([a-zA-Z0-9\s]+)|(?:floor\s+)?([a-zA-Z0-9\s]+)\s+machines?/i,
-        action: 'getMachinesByFloor',
-        extractParams: (match) => ({ floor: (match[1] || match[2] || '').trim() }),
-        description: 'Get machines by floor'
+        pattern: /(?:what|which|show\s+me|tell\s+me|list|get)\s+(?:the\s+)?(?:machines?\s+)?(?:that\s+are\s+|which\s+are\s+|are\s+)?(active|idle|under\s+maintenance)/i,
+        action: 'getMachinesByStatus',
+        extractParams: (match) => {
+          const status = (match[1] || '').trim();
+          if (status.toLowerCase() === 'under maintenance') {
+            return { machineStatus: 'Under Maintenance' };
+          }
+          return { machineStatus: status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() };
+        },
+        description: 'Get machines by status (what/which queries)'
       },
       {
         pattern: /(active|idle|under\s+maintenance)\s+machines?|machines?\s+(active|idle|under\s+maintenance)/i,
         action: 'getMachinesByStatus',
-        extractParams: (match) => ({
-          machineStatus: (match[1] || match[2] || '').replace(/under\s+maintenance/i, 'Under Maintenance').replace(/^./, (c) => c.toUpperCase())
-        }),
+        extractParams: (match) => {
+          const status = (match[1] || match[2] || '').trim();
+          if (status.toLowerCase() === 'under maintenance') {
+            return { machineStatus: 'Under Maintenance' };
+          }
+          return { machineStatus: status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() };
+        },
         description: 'Get machines by status'
+      },
+      {
+        pattern: /machines?\s+(?:on|in|at)\s+(?:floor\s+)?([a-zA-Z0-9\s]+)|(?:floor\s+)([a-zA-Z0-9\s]+)\s+machines?|(?:show\s+)?machines?\s+(?:on|in|at)\s+(?:the\s+)?([a-zA-Z0-9\s]+)\s+floor/i,
+        action: 'getMachinesByFloor',
+        extractParams: (match) => {
+          const floor = (match[1] || match[2] || match[3] || '').trim();
+          // Don't match if it's a status word
+          if (/^(active|idle|under\s+maintenance)$/i.test(floor)) {
+            return null; // Return null to skip this match
+          }
+          // Normalize floor name: capitalize first letter of each word
+          const normalizedFloor = floor.split(/\s+/).map(word => 
+            word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+          ).join(' ');
+          return { floor: normalizedFloor };
+        },
+        description: 'Get machines by floor'
       },
       {
         pattern: /machine\s+statistics?|machine\s+stats?|how\s+many\s+machines/i,
@@ -621,7 +1004,78 @@ export const detectIntent = async (question) => {
         extractParams: () => ({}),
         description: 'Get machine statistics'
       },
-      // RAW MATERIAL, PROCESS, PRODUCT ATTRIBUTE PATTERNS
+      // RAW MATERIAL PATTERNS - Filtering patterns first (more specific)
+      // COLOR PATTERN FIRST - Most common color words before "raw materials"
+      {
+        pattern: /(white|black|red|blue|green|yellow|orange|purple|pink|brown|grey|gray|beige|navy|cream|golden|gold|silver|transparent|dark\s+grey|light\s+grey|dark\s+gray|light\s+gray|maroon|olive|khaki|pastel\s+cream)\s+raw\s+materials?|raw\s+materials?\s+(?:color|colored)\s+(white|black|red|blue|green|yellow|orange|purple|pink|brown|grey|gray|beige|navy|cream|golden|gold|silver|transparent|dark\s+grey|light\s+grey|dark\s+gray|light\s+gray|maroon|olive|khaki|pastel\s+cream)/i,
+        action: 'getRawMaterials',
+        extractParams: (match) => {
+          const color = (match[1] || match[2] || '').trim();
+          if (color) {
+            return { color };
+          }
+          return {};
+        },
+        description: 'Get raw materials by color'
+      },
+      {
+        pattern: /raw\s+materials?\s+(?:color|colored)\s+([a-zA-Z0-9\s]+)|([a-zA-Z0-9\s]+)\s+(?:color|colored)\s+raw\s+materials?/i,
+        action: 'getRawMaterials',
+        extractParams: (match) => {
+          const color = (match[1] || match[2] || '').trim();
+          if (/^(show|list|get|all|the|page|by|in|of|with)$/i.test(color)) {
+            return {};
+          }
+          return { color };
+        },
+        description: 'Get raw materials by color'
+      },
+      {
+        pattern: /raw\s+materials?\s+(?:by|in|of|with)\s+(?:group\s+)?([a-zA-Z0-9\s]+)/i,
+        action: 'getRawMaterials',
+        extractParams: (match) => {
+          const groupName = (match[1] || '').trim();
+          // Skip if it's a common word that's not a group name
+          if (/^(show|list|get|all|the|page|by|in|of|with|color|colored|type|brand)$/i.test(groupName)) {
+            return {};
+          }
+          return { groupName };
+        },
+        description: 'Get raw materials by group'
+      },
+      {
+        pattern: /raw\s+materials?\s+(?:type|of\s+type)\s+([a-zA-Z0-9\s]+)|([a-zA-Z0-9\s]+)\s+type\s+raw\s+materials?/i,
+        action: 'getRawMaterials',
+        extractParams: (match) => {
+          const type = (match[1] || match[2] || '').trim();
+          if (/^(show|list|get|all|the|page|by|in|of|with)$/i.test(type)) {
+            return {};
+          }
+          return { type };
+        },
+        description: 'Get raw materials by type'
+      },
+      {
+        pattern: /raw\s+materials?\s+(?:brand|by\s+brand)\s+([a-zA-Z0-9\s]+)|([a-zA-Z0-9\s]+)\s+brand\s+raw\s+materials?/i,
+        action: 'getRawMaterials',
+        extractParams: (match) => {
+          const brand = (match[1] || match[2] || '').trim();
+          if (/^(show|list|get|all|the|page|by|in|of|with)$/i.test(brand)) {
+            return {};
+          }
+          return { brand };
+        },
+        description: 'Get raw materials by brand'
+      },
+      {
+        pattern: /(?:show\s+)?raw\s+materials?\s+page\s+(\d+)|page\s+(\d+)\s+raw\s+materials?/i,
+        action: 'getRawMaterials',
+        extractParams: (match) => {
+          const page = parseInt(match[1] || match[2] || '1');
+          return { page };
+        },
+        description: 'Get raw materials with pagination'
+      },
       {
         pattern: /raw\s+materials?|show\s+raw\s+materials?|list\s+raw\s+materials?/i,
         action: 'getRawMaterials',
@@ -675,20 +1129,19 @@ export const detectIntent = async (question) => {
         };
       }
     }
-    // If critical keyword found but no pattern matched, log and continue to full regex patterns below
-    console.log(`[detectIntent] ⚠️ Critical keyword "${normalizedQuestion}" found but NO pattern matched! Checking full regex patterns...`);
+    // If critical keyword found but no pattern matched, log and continue to GPT detection
+    console.log(`[detectIntent] ⚠️ Critical keyword found but NO regex pattern matched! Will try GPT detection for natural language understanding...`);
   }
   
-  // Then try AI-powered detection for other queries (only if no critical keyword)
-  if (!hasCriticalKeyword) {
-    const aiIntent = await detectIntentWithAI(question);
-    if (aiIntent) {
-      console.log(`[detectIntent] AI detected intent: ${aiIntent.action} for "${normalizedQuestion}"`);
-      return aiIntent;
-    }
-  } else {
-    console.log(`[detectIntent] Skipping AI detection for critical keyword query: "${normalizedQuestion}"`);
+  // ALWAYS try GPT-powered detection for natural language understanding
+  // This allows GPT to handle natural language variations even for critical keywords
+  console.log(`[detectIntent] Attempting GPT detection for natural language understanding: "${normalizedQuestion}"`);
+  const aiIntent = await detectIntentWithAI(question);
+  if (aiIntent) {
+    console.log(`[detectIntent] ✅ GPT detected intent: ${aiIntent.action} for "${normalizedQuestion}"`);
+    return aiIntent;
   }
+  console.log(`[detectIntent] ⚠️ GPT detection returned null or failed, will check fallback regex patterns below`);
   
   // Fallback to regex patterns if AI fails or was rejected
   
@@ -696,7 +1149,7 @@ export const detectIntent = async (question) => {
   const intents = [
     // YARN PATTERNS (Highest Priority - Check First)
     {
-      pattern: /yarn\s+purchase\s+orders?|yarn\s+po|purchase\s+orders?\s+(?:for\s+)?yarn/i,
+      pattern: /yarn\s+purchase\s+orders?|yarn\s+po|purchase\s+orders?\s+(?:for\s+)?yarn|yarn\s+purchased|status\s+of\s+yarn\s+purchased|yarn\s+purchase\s+status|do\s+you\s+order\s+yarn|(?:what|show|tell)\s+me\s+(?:about\s+)?yarn\s+(?:purchase|order|po)/i,
       action: 'getYarnPurchaseOrders',
       extractParams: () => ({}),
       description: 'Get yarn purchase orders'
@@ -732,55 +1185,110 @@ export const detectIntent = async (question) => {
       description: 'Get yarn inventory'
     },
     {
+      pattern: /show\s+yarn\s+catalog\s+page\s+(\d+)|(?:show|get|list)\s+(?:yarn\s+)?catalog\s+page\s+(\d+)|(?:yarn\s+)?catalog\s+page\s+(\d+)|page\s+(\d+)\s+(?:yarn\s+)?catalog/i,
+      action: 'getYarnCatalog',
+      extractParams: (match) => {
+        const page = parseInt(match[1] || match[2] || match[3] || match[4] || '1');
+        console.log(`[detectIntent] Yarn catalog pagination - Extracted page parameter: ${page} from query, match groups:`, match);
+        return { page };
+      },
+      description: 'Get yarn catalog with pagination'
+    },
+    {
       pattern: /yarn\s+catalog|show\s+yarn\s+catalog|list\s+yarn\s+catalog/i,
       action: 'getYarnCatalog',
       extractParams: () => ({}),
       description: 'Get yarn catalog'
     },
     {
-      pattern: /^(yarn\s+types?|types?)$|yarn\s+types?|list\s+yarn\s+types?|show\s+yarn\s+types?/i,
+      pattern: /^(yarn\s+types?|types?)$|yarn\s+types?|list\s+yarn\s+types?|show\s+yarn\s+types?|what\s+types?\s+(?:of\s+)?yarn|tell\s+me\s+(?:about\s+)?yarn\s+types?|what\s+yarn\s+types?/i,
       action: 'getYarnTypes',
       extractParams: () => ({}),
       description: 'Get yarn types'
     },
     {
-      pattern: /yarn\s+suppliers?|yarn\s+brands?|suppliers?|brands?/i,
+      pattern: /yarn\s+types?\s+(?:with\s+)?(?:details?|subtypes?)\s+(.+)|yarn\s+types?\s+(?:having|with)\s+(?:details?|subtypes?)\s+(.+)/i,
+      action: 'getYarnTypes',
+      extractParams: (match) => ({ yarnSubtype: (match[1] || match[2] || '').trim() }),
+      description: 'Get yarn types filtered by details/subtype'
+    },
+    {
+      pattern: /yarn\s+types?\s+(?:named|called|with\s+name)\s+(.+)|yarn\s+type\s+(.+)/i,
+      action: 'getYarnTypes',
+      extractParams: (match) => ({ yarnTypeName: (match[1] || match[2] || '').trim() }),
+      description: 'Get yarn types filtered by name'
+    },
+    {
+      pattern: /(active|inactive)\s+yarn\s+types?|yarn\s+types?\s+(active|inactive)/i,
+      action: 'getYarnTypes',
+      extractParams: (match) => ({ status: (match[1] || match[2] || '').trim().toLowerCase() }),
+      description: 'Get yarn types filtered by status'
+    },
+    {
+      pattern: /yarn\s+suppliers?|yarn\s+brands?|suppliers?\s+(?:for\s+)?yarn|brands?\s+(?:for\s+)?yarn|what\s+suppliers?\s+(?:do\s+you\s+have\s+)?(?:for\s+)?yarn|tell\s+me\s+(?:about\s+)?yarn\s+suppliers?|what\s+yarn\s+suppliers?|what\s+yarn\s+brands?|what\s+yarn\s+brands?\s+(?:are\s+)?available/i,
       action: 'getYarnSuppliers',
       extractParams: () => ({}),
       description: 'Get yarn suppliers/brands'
     },
     {
-      pattern: /yarn\s+count\s+sizes?|count\s+sizes?|yarn\s+count/i,
+      pattern: /yarn\s+count\s+sizes?|count\s+sizes?\s+(?:for\s+)?yarn|yarn\s+counts?|what\s+count\s+sizes?\s+(?:do\s+you\s+have\s+)?(?:in\s+)?yarn|tell\s+me\s+(?:about\s+)?yarn\s+count\s+sizes?|what\s+yarn\s+count\s+sizes?/i,
       action: 'getYarnCountSizes',
       extractParams: () => ({}),
       description: 'Get yarn count sizes'
     },
     {
-      pattern: /yarn\s+colors?|colors?\s+(?:for\s+)?yarn/i,
+      pattern: /yarn\s+colors?|yarn\s+colours?|colors?\s+(?:for\s+)?yarn|colours?\s+(?:for\s+)?yarn|what\s+colors?\s+(?:do\s+you\s+have\s+)?(?:in\s+)?yarn|what\s+colours?\s+(?:do\s+you\s+have\s+)?(?:in\s+)?yarn|tell\s+me\s+(?:about\s+)?(?:colours?|colors?)\s+(?:do\s+you\s+have\s+)?(?:in\s+)?yarn|can\s+you\s+tell\s+me\s+(?:about\s+)?(?:colours?|colors?)\s+(?:do\s+you\s+have\s+)?(?:in\s+)?yarn|what\s+(?:colours?|colors?)\s+(?:are\s+)?available\s+(?:in\s+)?yarn|show\s+me\s+yarn\s+(?:color|colour)\s+options?/i,
       action: 'getYarnColors',
       extractParams: () => ({}),
       description: 'Get yarn colors'
     },
     {
-      pattern: /yarn\s+blends?|blends?\s+(?:for\s+)?yarn|^blends?$/i,
+      pattern: /yarn\s+blends?|blends?\s+(?:for\s+)?yarn|^blends?$|what\s+blends?\s+(?:of\s+)?yarn|what\s+yarn\s+blends?|tell\s+me\s+(?:about\s+)?yarn\s+blends?|what\s+blends?\s+(?:do\s+you\s+have\s+)?(?:in\s+)?yarn|what\s+yarn\s+blends?\s+(?:are\s+)?available|show\s+me\s+yarn\s+blend\s+types?/i,
       action: 'getYarnBlends',
       extractParams: () => ({}),
       description: 'Get yarn blends'
     },
-    // MACHINE PATTERNS (High Priority)
+    // MACHINE PATTERNS (High Priority) - Status patterns MUST come before floor patterns
     {
-      pattern: /machines?\s+on\s+(?:floor\s+)?([a-zA-Z0-9\s]+)|(?:floor\s+)?([a-zA-Z0-9\s]+)\s+machines?/i,
-      action: 'getMachinesByFloor',
-      extractParams: (match) => ({ floor: (match[1] || match[2] || '').trim() }),
-      description: 'Get machines by floor'
+      pattern: /(?:what|which|show\s+me|tell\s+me|list|get)\s+(?:the\s+)?(?:machines?\s+)?(?:that\s+are\s+|which\s+are\s+|are\s+)?(active|idle|under\s+maintenance)/i,
+      action: 'getMachinesByStatus',
+      extractParams: (match) => {
+        const status = (match[1] || '').trim();
+        if (status.toLowerCase() === 'under maintenance') {
+          return { machineStatus: 'Under Maintenance' };
+        }
+        return { machineStatus: status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() };
+      },
+      description: 'Get machines by status (what/which queries)'
     },
     {
       pattern: /(active|idle|under\s+maintenance)\s+machines?|machines?\s+(active|idle|under\s+maintenance)/i,
       action: 'getMachinesByStatus',
-      extractParams: (match) => ({ 
-        machineStatus: (match[1] || match[2] || '').replace(/under\s+maintenance/i, 'Under Maintenance').replace(/^./, (c) => c.toUpperCase())
-      }),
+      extractParams: (match) => {
+        const status = (match[1] || match[2] || '').trim();
+        if (status.toLowerCase() === 'under maintenance') {
+          return { machineStatus: 'Under Maintenance' };
+        }
+        return { machineStatus: status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() };
+      },
       description: 'Get machines by status'
+    },
+    {
+      pattern: /machines?\s+(?:on|in|at)\s+(?:floor\s+)?([a-zA-Z0-9\s]+)|(?:floor\s+)([a-zA-Z0-9\s]+)\s+machines?|(?:show\s+)?machines?\s+(?:on|in|at)\s+(?:the\s+)?([a-zA-Z0-9\s]+)\s+floor/i,
+      action: 'getMachinesByFloor',
+      extractParams: (match) => {
+        const floor = (match[1] || match[2] || match[3] || '').trim();
+        // Don't match if it's a status word
+        if (/^(active|idle|under\s+maintenance)$/i.test(floor)) {
+          return null; // Return null to skip this match
+        }
+        // Normalize floor name: capitalize first letter of each word
+        const normalizedFloor = floor.split(/\s+/).map(word => 
+          word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+        ).join(' ');
+        return { floor: normalizedFloor };
+      },
+      description: 'Get machines by floor'
     },
     {
       pattern: /machine\s+statistics?|machine\s+stats?|how\s+many\s+machines/i,
@@ -788,7 +1296,142 @@ export const detectIntent = async (question) => {
       extractParams: () => ({}),
       description: 'Get machine statistics'
     },
-    // RAW MATERIAL, PROCESS, PRODUCT ATTRIBUTE PATTERNS (High Priority)
+    // RAW MATERIAL PATTERNS - Filtering patterns first (High Priority)
+    // COLOR PATTERN FIRST - Most common color words before "raw materials"
+    {
+      pattern: /(white|black|red|blue|green|yellow|orange|purple|pink|brown|grey|gray|beige|navy|cream|golden|gold|silver|transparent|dark\s+grey|light\s+grey|dark\s+gray|light\s+gray|maroon|olive|khaki|pastel\s+cream)\s+raw\s+materials?|raw\s+materials?\s+(?:color|colored)\s+(white|black|red|blue|green|yellow|orange|purple|pink|brown|grey|gray|beige|navy|cream|golden|gold|silver|transparent|dark\s+grey|light\s+grey|dark\s+gray|light\s+gray|maroon|olive|khaki|pastel\s+cream)/i,
+      action: 'getRawMaterials',
+      extractParams: (match) => {
+        const color = (match[1] || match[2] || '').trim();
+        if (color) {
+          return { color };
+        }
+        return {};
+      },
+      description: 'Get raw materials by color'
+    },
+    {
+      pattern: /raw\s+materials?\s+(?:color|colored)\s+([a-zA-Z0-9\s]+)|([a-zA-Z0-9\s]+)\s+(?:color|colored)\s+raw\s+materials?/i,
+      action: 'getRawMaterials',
+      extractParams: (match) => {
+        const color = (match[1] || match[2] || '').trim();
+        if (/^(show|list|get|all|the|page|by|in|of|with)$/i.test(color)) {
+          return {};
+        }
+        return { color };
+      },
+      description: 'Get raw materials by color'
+    },
+    {
+      pattern: /raw\s+materials?\s+(?:in|of|with)\s+([a-zA-Z0-9\s]+)/i,
+      action: 'getRawMaterials',
+      extractParams: (match) => {
+        const potentialFilter = (match[1] || '').trim();
+        // Check if it's a color word first
+        const colorWords = ['white', 'black', 'red', 'blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'brown', 'grey', 'gray', 'beige', 'navy', 'cream', 'golden', 'gold', 'silver', 'transparent', 'maroon', 'olive', 'khaki', 'tan', 'ivory', 'pearl', 'coral', 'teal', 'turquoise', 'lime', 'magenta', 'cyan', 'violet', 'indigo', 'amber', 'bronze', 'copper'];
+        const lowerFilter = potentialFilter.toLowerCase();
+        if (colorWords.includes(lowerFilter)) {
+          return { color: lowerFilter };
+        }
+        // Skip if it's a common word that's not a filter
+        if (/^(show|list|get|all|the|page|by|in|of|with|color|colored|type|brand|group)$/i.test(potentialFilter)) {
+          return {};
+        }
+        // Otherwise treat as group name
+        return { groupName: potentialFilter };
+      },
+      description: 'Get raw materials by color or group (checks color first)'
+    },
+    {
+      pattern: /raw\s+materials?\s+by\s+(?:group\s+)?([a-zA-Z0-9\s]+)/i,
+      action: 'getRawMaterials',
+      extractParams: (match) => {
+        const groupName = (match[1] || '').trim();
+        // Skip if it's a common word that's not a group name
+        if (/^(show|list|get|all|the|page|by|in|of|with|color|colored|type|brand)$/i.test(groupName)) {
+          return {};
+        }
+        return { groupName };
+      },
+      description: 'Get raw materials by group'
+    },
+    {
+      pattern: /([a-zA-Z0-9\s]+)\s+raw\s+materials?/i,
+      action: 'getRawMaterials',
+      extractParams: (match) => {
+        const potentialGroup = (match[1] || '').trim();
+        // Skip if it's a common word
+        if (/^(show|list|get|all|the|page|by|in|of|with|color|colored|type|brand)$/i.test(potentialGroup)) {
+          return {};
+        }
+        // Skip if it's a known color word (colors are handled by the color pattern above)
+        const colorWords = ['white', 'black', 'red', 'blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'brown', 'grey', 'gray', 'beige', 'navy', 'cream', 'golden', 'gold', 'silver', 'transparent', 'maroon', 'olive', 'khaki'];
+        if (colorWords.includes(potentialGroup.toLowerCase())) {
+          return null; // Return null to skip this match, let color pattern handle it
+        }
+        // Otherwise treat as group name
+        return { groupName: potentialGroup };
+      },
+      description: 'Get raw materials by group (fallback)'
+    },
+    {
+      pattern: /([a-zA-Z0-9\s]+)\s+raw\s+materials?/i,
+      action: 'getRawMaterials',
+      extractParams: (match) => {
+        const potentialGroup = (match[1] || '').trim();
+        // Skip if it's a common word
+        if (/^(show|list|get|all|the|page|by|in|of|with|color|colored|type|brand)$/i.test(potentialGroup)) {
+          return {};
+        }
+        // Skip if it's a known color word (colors are handled by the color pattern above)
+        const colorWords = ['white', 'black', 'red', 'blue', 'green', 'yellow', 'orange', 'purple', 'pink', 'brown', 'grey', 'gray', 'beige', 'navy', 'cream', 'golden', 'gold', 'silver', 'transparent', 'maroon', 'olive', 'khaki'];
+        if (colorWords.includes(potentialGroup.toLowerCase())) {
+          return null; // Return null to skip this match, let color pattern handle it
+        }
+        // Otherwise treat as group name
+        return { groupName: potentialGroup };
+      },
+      description: 'Get raw materials by group (fallback)'
+    },
+    {
+      pattern: /raw\s+materials?\s+(?:type|of\s+type)\s+([a-zA-Z0-9\s]+)|([a-zA-Z0-9\s]+)\s+type\s+raw\s+materials?/i,
+      action: 'getRawMaterials',
+      extractParams: (match) => {
+        const type = (match[1] || match[2] || '').trim();
+        if (/^(show|list|get|all|the|page|by|in|of|with)$/i.test(type)) {
+          return {};
+        }
+        return { type };
+      },
+      description: 'Get raw materials by type'
+    },
+    {
+      pattern: /raw\s+materials?\s+(?:brand|by\s+brand)\s+([a-zA-Z0-9\s]+)|([a-zA-Z0-9\s]+)\s+brand\s+raw\s+materials?/i,
+      action: 'getRawMaterials',
+      extractParams: (match) => {
+        const brand = (match[1] || match[2] || '').trim();
+        if (/^(show|list|get|all|the|page|by|in|of|with)$/i.test(brand)) {
+          return {};
+        }
+        return { brand };
+      },
+      description: 'Get raw materials by brand'
+    },
+    {
+      pattern: /(?:show\s+)?raw\s+materials?\s+page\s+(\d+)|page\s+(\d+)\s+raw\s+materials?/i,
+      action: 'getRawMaterials',
+      extractParams: (match) => {
+        const page = parseInt(match[1] || match[2] || '1');
+        return { page };
+      },
+      description: 'Get raw materials with pagination'
+    },
+    {
+      pattern: /(?:what|show|tell|list|get|any)\s+(?:other|available|all)?\s*(?:colors?|colours?)\s+(?:available|in|for|of)?\s*(?:raw\s+materials?)?|(?:any|other)\s+(?:other|available)?\s*(?:colors?|colours?)\s+(?:available|in|for|of)?\s*(?:raw\s+materials?)?|raw\s+materials?\s+(?:available|other)?\s*(?:colors?|colours?)|(?:colors?|colours?)\s+(?:available|in|for)\s+raw\s+materials?/i,
+      action: 'getRawMaterialColors',
+      extractParams: () => ({}),
+      description: 'Get available colors in raw materials'
+    },
     {
       pattern: /raw\s+materials?|show\s+raw\s+materials?|list\s+raw\s+materials?/i,
       action: 'getRawMaterials',
@@ -946,7 +1589,7 @@ export const detectIntent = async (question) => {
       }),
       description: 'Get store analysis by store name with context'
     },
-    // Machine patterns
+    // Machine patterns - Status patterns MUST come before floor patterns
     {
       pattern: /machine\s+statistics?|machine\s+stats?|how\s+many\s+machines/i,
       action: 'getMachineStatistics',
@@ -954,18 +1597,45 @@ export const detectIntent = async (question) => {
       description: 'Get machine statistics and counts'
     },
     {
-      pattern: /(?:machines?\s+)?(?:on|in|at)\s+(?:floor\s+)?([a-zA-Z0-9\s]+)/i,
-      action: 'getMachinesByFloor',
-      extractParams: (match) => ({ floor: match[1].trim() }),
-      description: 'Get machines by floor'
+      pattern: /(?:what|which|show\s+me|tell\s+me|list|get)\s+(?:the\s+)?(?:machines?\s+)?(?:that\s+are\s+|which\s+are\s+|are\s+)?(active|idle|under\s+maintenance)/i,
+      action: 'getMachinesByStatus',
+      extractParams: (match) => {
+        const status = (match[1] || '').trim();
+        if (status.toLowerCase() === 'under maintenance') {
+          return { machineStatus: 'Under Maintenance' };
+        }
+        return { machineStatus: status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() };
+      },
+      description: 'Get machines by status (what/which queries)'
     },
     {
       pattern: /(active|idle|under\s+maintenance)\s+machines?|machines?\s+(active|idle|under\s+maintenance)/i,
       action: 'getMachinesByStatus',
-      extractParams: (match) => ({ 
-        machineStatus: match[1] || match[2] 
-      }),
+      extractParams: (match) => {
+        const status = (match[1] || match[2] || '').trim();
+        if (status.toLowerCase() === 'under maintenance') {
+          return { machineStatus: 'Under Maintenance' };
+        }
+        return { machineStatus: status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() };
+      },
       description: 'Get machines by status'
+    },
+    {
+      pattern: /(?:machines?\s+)?(?:on|in|at)\s+(?:floor\s+)?([a-zA-Z0-9\s]+)|(?:show\s+)?machines?\s+(?:on|in|at)\s+(?:the\s+)?([a-zA-Z0-9\s]+)\s+floor/i,
+      action: 'getMachinesByFloor',
+      extractParams: (match) => {
+        const floor = (match[1] || match[2] || '').trim();
+        // Don't match if it's a status word
+        if (/^(active|idle|under\s+maintenance)$/i.test(floor)) {
+          return null; // Return null to skip this match
+        }
+        // Normalize floor name: capitalize first letter of each word
+        const normalizedFloor = floor.split(/\s+/).map(word => 
+          word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+        ).join(' ');
+        return { floor: normalizedFloor };
+      },
+      description: 'Get machines by floor'
     },
     // Yarn patterns
     {
@@ -1005,7 +1675,7 @@ export const detectIntent = async (question) => {
       description: 'Get yarn requisitions'
     },
     {
-      pattern: /yarn\s+purchase\s+orders?|yarn\s+po/i,
+      pattern: /yarn\s+purchase\s+orders?|yarn\s+po|yarn\s+purchased|status\s+of\s+yarn\s+purchased|yarn\s+purchase\s+status|do\s+you\s+order\s+yarn|(?:what|show|tell)\s+me\s+(?:about\s+)?yarn\s+(?:purchase|order|po)/i,
       action: 'getYarnPurchaseOrders',
       extractParams: () => ({}),
       description: 'Get yarn purchase orders'
@@ -1615,17 +2285,72 @@ export const getProductCount = async () => {
  */
 export const getProductsList = async (params = {}) => {
   try {
-    const { limit = 50, page = 1 } = params;
+    const { 
+      limit = 50, 
+      page = 1, 
+      productName, 
+      category, 
+      name, 
+      softwareCode, 
+      internalCode, 
+      vendorCode, 
+      factoryCode, 
+      styleCode, 
+      eanCode, 
+      status 
+    } = params;
     const currentPage = parseInt(page) || 1;
     const pageLimit = parseInt(limit) || 50;
     
-    const products = await productService.queryProducts({}, { 
+    // Build filter object - support ALL fields
+    const filter = {};
+    if (productName) {
+      filter.name = { $regex: productName, $options: 'i' };
+    }
+    if (name && !productName) {
+      filter.name = { $regex: name, $options: 'i' };
+    }
+    if (category) {
+      // Category can be ID or name - try both
+      if (category.match(/^[0-9a-fA-F]{24}$/)) {
+        filter.category = category;
+      } else {
+        // If it's a name, we'll need to populate category
+        filter['category.name'] = { $regex: category, $options: 'i' };
+      }
+    }
+    if (softwareCode) {
+      filter.softwareCode = { $regex: softwareCode, $options: 'i' };
+    }
+    if (internalCode) {
+      filter.internalCode = { $regex: internalCode, $options: 'i' };
+    }
+    if (vendorCode) {
+      filter.vendorCode = { $regex: vendorCode, $options: 'i' };
+    }
+    if (factoryCode) {
+      filter.factoryCode = { $regex: factoryCode, $options: 'i' };
+    }
+    if (styleCode) {
+      filter.styleCode = { $regex: styleCode, $options: 'i' };
+    }
+    if (eanCode) {
+      filter.eanCode = { $regex: eanCode, $options: 'i' };
+    }
+    if (status) {
+      filter.status = status.toLowerCase();
+    }
+    
+    const products = await productService.queryProducts(filter, { 
       limit: pageLimit,
       page: currentPage
     });
     
     if (!products.results || products.results.length === 0) {
-      return generateHTMLResponse('No Products Found', 'No products found in the system.');
+      const filterSummary = Object.keys(filter).length > 0 
+        ? ` matching filters: ${Object.keys(filter).join(', ')}` 
+        : '';
+      return generateHTMLResponse('No Products Found', `No products found${filterSummary}.`);
     }
     
     const totalCount = products.totalResults || products.results.length;
@@ -1634,11 +2359,27 @@ export const getProductsList = async (params = {}) => {
     const inactiveCount = products.results.filter(p => p.status === 'inactive' || p.status === 'Inactive').length;
     const categories = [...new Set(products.results.map(p => p.category?.name || p.category).filter(Boolean))];
     
+    // Build filter summary
+    const appliedFilters = [];
+    if (productName || name) appliedFilters.push(`Name: ${productName || name}`);
+    if (category) appliedFilters.push(`Category: ${category}`);
+    if (softwareCode) appliedFilters.push(`Software Code: ${softwareCode}`);
+    if (internalCode) appliedFilters.push(`Internal Code: ${internalCode}`);
+    if (vendorCode) appliedFilters.push(`Vendor Code: ${vendorCode}`);
+    if (factoryCode) appliedFilters.push(`Factory Code: ${factoryCode}`);
+    if (styleCode) appliedFilters.push(`Style Code: ${styleCode}`);
+    if (eanCode) appliedFilters.push(`EAN Code: ${eanCode}`);
+    if (status) appliedFilters.push(`Status: ${status}`);
+    const filterSummaryHTML = appliedFilters.length > 0 
+      ? `<p style="margin: 10px 0; padding: 10px; background: #e3f2fd; border-radius: 4px; color: #1976d2;"><strong>Filters Applied:</strong> ${appliedFilters.join(', ')}</p>` 
+      : '';
+    
     const paginationHTML = generatePaginationHTML(currentPage, totalPages, totalCount, 'products');
     
     const html = AI_TOOL_STYLES + `
       <div class="ai-tool-response">
         <h3>📦 Master Catalog Items</h3>
+        ${filterSummaryHTML}
         
         <div class="kpi-grid">
           <div class="kpi-item">
@@ -1708,14 +2449,43 @@ export const getProductsList = async (params = {}) => {
  */
 export const getStoresList = async (params = {}) => {
   try {
-    const { limit = 50, page = 1, city, status } = params;
+    const { 
+      limit = 50, 
+      page = 1, 
+      city, 
+      status, 
+      storeName, 
+      storeId, 
+      bpCode, 
+      brand, 
+      state, 
+      pincode 
+    } = params;
     const currentPage = parseInt(page) || 1;
     const pageLimit = parseInt(limit) || 50;
     
-    // Build filter object
+    // Build filter object - support ALL fields
     const filter = {};
     if (city) {
       filter.city = { $regex: city, $options: 'i' };
+    }
+    if (storeName) {
+      filter.storeName = { $regex: storeName, $options: 'i' };
+    }
+    if (storeId) {
+      filter.storeId = { $regex: storeId, $options: 'i' };
+    }
+    if (bpCode) {
+      filter.bpCode = { $regex: bpCode, $options: 'i' };
+    }
+    if (brand) {
+      filter.brand = { $regex: brand, $options: 'i' };
+    }
+    if (state) {
+      filter.state = { $regex: state, $options: 'i' };
+    }
+    if (pincode) {
+      filter.pincode = { $regex: pincode, $options: 'i' };
     }
     if (status !== undefined && status !== null) {
       // Handle status: 'active', 'inactive', true, false, 'true', 'false'
@@ -1743,17 +2513,28 @@ export const getStoresList = async (params = {}) => {
     
     const paginationHTML = generatePaginationHTML(currentPage, totalPages, totalCount, 'stores');
     
+    // Build filter summary - include ALL applied filters
     const filterInfo = [];
     if (city) filterInfo.push(`City: ${city}`);
+    if (storeName) filterInfo.push(`Store Name: ${storeName}`);
+    if (storeId) filterInfo.push(`Store ID: ${storeId}`);
+    if (bpCode) filterInfo.push(`BP Code: ${bpCode}`);
+    if (brand) filterInfo.push(`Brand: ${brand}`);
+    if (state) filterInfo.push(`State: ${state}`);
+    if (pincode) filterInfo.push(`Pincode: ${pincode}`);
     if (status !== undefined && status !== null) {
       const statusText = (status === 'active' || status === true || status === 'true') ? 'Active' : 'Inactive';
       filterInfo.push(`Status: ${statusText}`);
     }
     const filterText = filterInfo.length > 0 ? ` (Filtered: ${filterInfo.join(', ')})` : '';
+    const filterSummaryHTML = filterInfo.length > 0 
+      ? `<p style="margin: 10px 0; padding: 10px; background: #e3f2fd; border-radius: 4px; color: #1976d2;"><strong>Filters Applied:</strong> ${filterInfo.join(', ')}</p>` 
+      : '';
     
     const html = AI_TOOL_STYLES + `
       <div class="ai-tool-response">
         <h3>🏪 Stores List${filterText}</h3>
+        ${filterSummaryHTML}
         
         <div class="kpi-grid">
           <div class="kpi-item">
@@ -3964,7 +4745,19 @@ export const getMachinesByStatus = async (params = {}) => {
     const machines = await machineService.queryMachines({ status: machineStatus }, { limit: 100 });
     
     if (!machines.results || machines.results.length === 0) {
-      return generateHTMLResponse('No Machines Found', `No machines found with status: ${machineStatus}`);
+      // More natural message based on status
+      const statusLower = machineStatus.toLowerCase();
+      let message = '';
+      if (statusLower === 'idle' || statusLower === 'inactive') {
+        message = 'No inactive machines found.';
+      } else if (statusLower === 'active') {
+        message = 'No active machines found.';
+      } else if (statusLower === 'under maintenance') {
+        message = 'No machines are currently under maintenance.';
+      } else {
+        message = `No machines found with status: ${machineStatus}`;
+      }
+      return generateHTMLResponse('No Machines Found', message);
     }
     
     const html = AI_TOOL_STYLES + `
@@ -4070,27 +4863,104 @@ export const getMachinesByFloor = async (params = {}) => {
 
 /**
  * Get yarn catalog
- * @param {Object} params - Parameters with optional yarnType filter
+ * @param {Object} params - Parameters with optional yarnType filter, page, and limit
  * @returns {Promise<string>} HTML string with yarn catalog
  */
 export const getYarnCatalog = async (params = {}) => {
   try {
-    const { yarnType, limit = 20 } = params;
+    const { 
+      yarnType, 
+      yarnName, 
+      yarnId, 
+      countSize, 
+      blend, 
+      colorFamily, 
+      pantonShade, 
+      pantonName, 
+      season, 
+      hsnCode, 
+      status,
+      limit = 20, 
+      page = 1 
+    } = params;
+    const currentPage = parseInt(page) || 1;
+    const pageLimit = parseInt(limit) || 20;
     
+    console.log(`[getYarnCatalog] Called with params:`, { page, currentPage, limit: pageLimit, yarnName, status });
+    console.log(`[getYarnCatalog] Raw page param:`, page, `Parsed currentPage:`, currentPage);
+    
+    // Build filter object - support ALL fields
     let filter = {};
     if (yarnType) {
       filter['yarnType.name'] = { $regex: yarnType, $options: 'i' };
     }
+    if (yarnName) {
+      filter.yarnName = { $regex: yarnName, $options: 'i' };
+    }
+    if (yarnId) {
+      filter._id = yarnId; // Direct ID match
+    }
+    if (countSize) {
+      filter['countSize.name'] = { $regex: countSize, $options: 'i' };
+    }
+    if (blend) {
+      filter['blend.name'] = { $regex: blend, $options: 'i' };
+    }
+    if (colorFamily) {
+      filter['colorFamily.name'] = { $regex: colorFamily, $options: 'i' };
+    }
+    if (pantonShade) {
+      filter.pantonShade = { $regex: pantonShade, $options: 'i' };
+    }
+    if (pantonName) {
+      filter.pantonName = { $regex: pantonName, $options: 'i' };
+    }
+    if (season) {
+      filter.season = { $regex: season, $options: 'i' };
+    }
+    if (hsnCode) {
+      filter.hsnCode = { $regex: hsnCode, $options: 'i' };
+    }
+    if (status) {
+      filter.status = status.toLowerCase();
+    }
     
-    const yarnCatalogs = await yarnCatalogService.queryYarnCatalogs(filter, { limit: parseInt(limit) || 20 });
+    const yarnCatalogs = await yarnCatalogService.queryYarnCatalogs(filter, { 
+      limit: pageLimit,
+      page: currentPage
+    });
     
     if (!yarnCatalogs.results || yarnCatalogs.results.length === 0) {
-      return generateHTMLResponse('No Yarn Found', yarnType ? `No yarn found matching type: ${yarnType}` : 'No yarn catalog entries found.');
+      const filterSummary = Object.keys(filter).length > 0 
+        ? ` matching filters: ${Object.keys(filter).join(', ')}` 
+        : '';
+      return generateHTMLResponse('No Yarn Found', `No yarn catalog entries found${filterSummary}.`);
     }
+    
+    const totalCount = yarnCatalogs.totalResults || yarnCatalogs.results.length;
+    const totalPages = yarnCatalogs.totalPages || Math.ceil(totalCount / pageLimit);
+    const paginationHTML = generatePaginationHTML(currentPage, totalPages, totalCount, 'yarn catalog');
+    
+    // Build filter summary
+    const appliedFilters = [];
+    if (yarnType) appliedFilters.push(`Type: ${yarnType}`);
+    if (yarnName) appliedFilters.push(`Name: ${yarnName}`);
+    if (countSize) appliedFilters.push(`Count Size: ${countSize}`);
+    if (blend) appliedFilters.push(`Blend: ${blend}`);
+    if (colorFamily) appliedFilters.push(`Color Family: ${colorFamily}`);
+    if (pantonShade) appliedFilters.push(`Pantone Shade: ${pantonShade}`);
+    if (pantonName) appliedFilters.push(`Pantone Name: ${pantonName}`);
+    if (season) appliedFilters.push(`Season: ${season}`);
+    if (hsnCode) appliedFilters.push(`HSN Code: ${hsnCode}`);
+    if (status) appliedFilters.push(`Status: ${status}`);
+    const filterSummary = appliedFilters.length > 0 
+      ? `<p style="margin: 10px 0; padding: 10px; background: #e3f2fd; border-radius: 4px; color: #1976d2;"><strong>Filters Applied:</strong> ${appliedFilters.join(', ')}</p>` 
+      : '';
     
     const html = AI_TOOL_STYLES + `
       <div class="ai-tool-response">
-        <h3>🧵 Yarn Catalog${yarnType ? ` - ${yarnType}` : ''}</h3>
+        <h3>🧵 Yarn Catalog</h3>
+        ${filterSummary}
         <div class="table-container">
           <table class="data-table">
             <thead>
@@ -4125,7 +4995,8 @@ export const getYarnCatalog = async (params = {}) => {
             </tbody>
           </table>
         </div>
-        <p class="summary">Found ${yarnCatalogs.results.length} yarn catalog entries${yarnCatalogs.totalResults > yarnCatalogs.results.length ? ` (showing ${yarnCatalogs.results.length} of ${yarnCatalogs.totalResults})` : ''}.</p>
+        ${paginationHTML}
+        <p class="summary">Found ${totalCount.toLocaleString()} yarn catalog entries${totalCount > yarnCatalogs.results.length ? ` (showing ${yarnCatalogs.results.length} of ${totalCount} on page ${currentPage})` : ''}.</p>
       </div>
     `;
     
@@ -4664,51 +5535,182 @@ export const getYarnInventory = async (params = {}) => {
  */
 export const getYarnTransactions = async (params = {}) => {
   try {
-    const { period, limit = 50 } = params;
+    const { 
+      limit = 50, 
+      page = 1,
+      yarnId,
+      yarnName,
+      transactionType,
+      transactionDate,
+      orderno,
+      dateFrom,
+      dateTo
+    } = params;
     
-    let filters = {};
-    if (period) {
-      // Add date filtering logic if needed
+    // Build filter object - support ALL fields
+    const filters = {};
+    if (yarnId) {
+      filters.yarn_id = yarnId;
+    }
+    if (yarnName) {
+      filters.yarn_name = yarnName;
+    }
+    if (transactionType) {
+      filters.transaction_type = transactionType;
+    }
+    if (orderno) {
+      filters.orderno = orderno;
+    }
+    if (dateFrom || dateTo) {
+      filters.start_date = dateFrom;
+      filters.end_date = dateTo;
     }
     
     const transactions = await yarnTransactionService.queryYarnTransactions(filters);
     
     if (!transactions || transactions.length === 0) {
-      return generateHTMLResponse('No Transactions Found', 'No yarn transactions found.');
+      const filterSummary = Object.keys(filters).length > 0 
+        ? ` matching filters: ${Object.keys(filters).join(', ')}` 
+        : '';
+      return generateHTMLResponse('No Transactions Found', `No yarn transactions found${filterSummary}.`);
     }
     
-    const limitedTransactions = transactions.slice(0, parseInt(limit) || 50);
+    // Pagination
+    const currentPage = parseInt(page) || 1;
+    const pageLimit = parseInt(limit) || 50;
+    const totalCount = transactions.length;
+    const totalPages = Math.ceil(totalCount / pageLimit);
+    const startIndex = (currentPage - 1) * pageLimit;
+    const endIndex = startIndex + pageLimit;
+    const paginatedTransactions = transactions.slice(startIndex, endIndex);
+    
+    // Calculate summary statistics
+    const transactionTypes = [...new Set(transactions.map(t => t.transactionType).filter(Boolean))];
+    const totalNetWeight = transactions.reduce((sum, t) => sum + (t.transactionNetWeight || 0), 0);
+    const totalCones = transactions.reduce((sum, t) => sum + (t.transactionConeCount || 0), 0);
+    const typeCounts = {};
+    transactionTypes.forEach(type => {
+      typeCounts[type] = transactions.filter(t => t.transactionType === type).length;
+    });
+    
+    // Build filter summary
+    const appliedFilters = [];
+    if (yarnId) appliedFilters.push(`Yarn ID: ${yarnId}`);
+    if (yarnName) appliedFilters.push(`Yarn Name: ${yarnName}`);
+    if (transactionType) appliedFilters.push(`Type: ${transactionType}`);
+    if (orderno) appliedFilters.push(`Order No: ${orderno}`);
+    if (dateFrom) appliedFilters.push(`From: ${dateFrom}`);
+    if (dateTo) appliedFilters.push(`To: ${dateTo}`);
+    const filterSummaryHTML = appliedFilters.length > 0 
+      ? `<p style="margin: 10px 0; padding: 10px; background: #e3f2fd; border-radius: 4px; color: #1976d2;"><strong>Filters Applied:</strong> ${appliedFilters.join(', ')}</p>` 
+      : '';
+    
+    // Format transaction type for display
+    const formatTransactionType = (type) => {
+      const typeMap = {
+        'yarn_issued': 'Issued',
+        'yarn_blocked': 'Blocked',
+        'yarn_stocked': 'Stocked',
+        'internal_transfer': 'Internal Transfer',
+        'yarn_returned': 'Returned'
+      };
+      return typeMap[type] || type?.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) || 'N/A';
+    };
+    
+    const paginationHTML = totalPages > 1 
+      ? generatePaginationHTML(currentPage, totalPages, totalCount, 'yarn transactions')
+      : '';
     
     const html = AI_TOOL_STYLES + `
       <div class="ai-tool-response">
         <h3>📋 Yarn Transactions</h3>
-        <div class="table-container">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Transaction Date</th>
-                <th>Yarn Code</th>
-                <th>Type</th>
-                <th>Quantity</th>
-                <th>Order No</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${limitedTransactions.map((txn) => `
-                <tr>
-                  <td>${txn.transactionDate ? new Date(txn.transactionDate).toLocaleDateString() : 'N/A'}</td>
-                  <td>${txn.yarnCode || 'N/A'}</td>
-                  <td>${txn.transactionType || 'N/A'}</td>
-                  <td>${(txn.quantity || 0).toLocaleString()}</td>
-                  <td>${txn.orderNo || 'N/A'}</td>
-                  <td>${txn.status || 'N/A'}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+        ${filterSummaryHTML}
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Transactions</div>
+            <div class="kpi-value">${totalCount.toLocaleString()}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Net Weight</div>
+            <div class="kpi-value">${totalNetWeight.toLocaleString()}</div>
+            <div class="kpi-change">kg</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Cones</div>
+            <div class="kpi-value">${totalCones.toLocaleString()}</div>
+            <div class="kpi-change">Cones</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Transaction Types</div>
+            <div class="kpi-value">${transactionTypes.length}</div>
+            <div class="kpi-change">Unique Types</div>
+          </div>
         </div>
-        <p class="summary">Showing ${limitedTransactions.length} of ${transactions.length} transactions.</p>
+        
+        <!-- Transaction Types Breakdown -->
+        ${transactionTypes.length > 0 ? `
+        <div class="chart-container">
+          <h4>📊 Transaction Types Breakdown</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Transaction Type</th>
+                  <th>Count</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${transactionTypes.map(type => `
+                  <tr>
+                    <td><strong>${formatTransactionType(type)}</strong></td>
+                    <td>${typeCounts[type]}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        ` : ''}
+        
+        <!-- Transactions Table -->
+        <div class="chart-container">
+          <h4>📋 Transactions List${totalPages > 1 ? ` (Page ${currentPage} of ${totalPages})` : ''}</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Transaction Date</th>
+                  <th>Yarn Name</th>
+                  <th>Type</th>
+                  <th>Net Weight (kg)</th>
+                  <th>Total Weight (kg)</th>
+                  <th>Cones</th>
+                  <th>Order No</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${paginatedTransactions.map((txn) => `
+                  <tr>
+                    <td>${txn.transactionDate ? new Date(txn.transactionDate).toLocaleString() : 'N/A'}</td>
+                    <td><strong>${txn.yarnName || txn.yarn?.yarnName || 'N/A'}</strong></td>
+                    <td><span style="background: ${txn.transactionType === 'yarn_issued' ? '#d4edda' : txn.transactionType === 'yarn_blocked' ? '#fff3cd' : txn.transactionType === 'yarn_stocked' ? '#cfe2ff' : txn.transactionType === 'yarn_returned' ? '#f8d7da' : '#e2e3e5'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${formatTransactionType(txn.transactionType)}</span></td>
+                    <td>${(txn.transactionNetWeight || 0).toLocaleString()}</td>
+                    <td>${(txn.transactionTotalWeight || 0).toLocaleString()}</td>
+                    <td>${(txn.transactionConeCount || 0).toLocaleString()}</td>
+                    <td>${txn.orderno || 'N/A'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        ${paginationHTML}
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} yarn transactions${totalPages > 1 ? ` (showing page ${currentPage} of ${totalPages}, ${paginatedTransactions.length} items per page)` : ''}.</p>
       </div>
     `;
     
@@ -4832,179 +5834,482 @@ export const getYarnIssue = async (params = {}) => {
   try {
     const { limit = 50, orderNumber } = params;
     
+    // Use getAllYarnIssued which has proper population and filtering support
     const filters = {};
-    if (orderNumber) filters.orderNumber = orderNumber;
-    
-    const issuedTransactions = await yarnTransactionService.getAllYarnIssued(filters);
-    const limitedTransactions = Array.isArray(issuedTransactions) ? issuedTransactions.slice(0, parseInt(limit) || 50) : [];
-    
-    if (limitedTransactions.length === 0) {
-      return generateHTMLResponse('No Yarn Issue Records Found', 'No yarn issue records found in the system.');
+    if (orderNumber) {
+      filters.orderNumber = orderNumber;
     }
     
-    const totalCount = Array.isArray(issuedTransactions) ? issuedTransactions.length : 0;
-    const totalNetWeight = limitedTransactions.reduce((sum, txn) => sum + (txn.transactionNetWeight || 0), 0);
-    const totalCones = limitedTransactions.reduce((sum, txn) => sum + (txn.transactionConeCount || 0), 0);
+    console.log(`[getYarnIssue] Fetching yarn issue records with filters:`, JSON.stringify(filters, null, 2));
+    const issuedTransactions = await yarnTransactionService.getAllYarnIssued(filters);
+    console.log(`[getYarnIssue] Received ${Array.isArray(issuedTransactions) ? issuedTransactions.length : 0} transactions`);
     
-    // If order number is provided, also fetch articles for that order
-    let articlesSection = '';
-    if (orderNumber) {
-      try {
-        const order = await ProductionOrder.findOne({ orderNumber: orderNumber.toUpperCase() }).lean();
-        if (order) {
-          const articles = await Article.find({ orderId: order._id })
-            .populate('machineId', 'machineCode machineNumber model')
-            .sort({ articleNumber: 1 })
-            .lean();
+    // getAllYarnIssued already handles yarn population and floor info attachment
+    const processedTransactions = Array.isArray(issuedTransactions) ? issuedTransactions : [];
+    
+    // Always fetch yarn requirements from production orders (regardless of issued transactions)
+    console.log(`[getYarnIssue] Fetching yarn requirements from production orders`);
+    
+    try {
+      const orderQuery = orderNumber ? { orderNumber: orderNumber.toUpperCase() } : {};
+      const orders = await ProductionOrder.find(orderQuery)
+        .populate({
+          path: 'articles',
+          select: 'articleNumber plannedQuantity completedQuantity status priority linkingType progress remarks machineId',
+          populate: {
+            path: 'machineId',
+            select: 'machineCode machineNumber model'
+          }
+        })
+        .select('orderNumber currentFloor createdAt updatedAt priority status orderNote')
+        .sort({ createdAt: -1 })
+        .limit(parseInt(limit) || 50)
+        .lean();
+      
+      console.log(`[getYarnIssue] Found ${orders.length} production orders with articles`);
+      
+      // Calculate yarn requirements from article BOMs and match with issued transactions
+      const yarnRequirements = [];
+      const ordersWithDetails = []; // Store full order details with articles
+      const issuedByOrderAndYarn = new Map(); // Track issued quantities by orderNumber and yarnName
+      
+      // Build map of issued quantities
+      processedTransactions.forEach(txn => {
+        const key = `${txn.orderno || 'N/A'}|${txn.yarnName || 'Unknown'}`;
+        const currentIssued = issuedByOrderAndYarn.get(key) || 0;
+        issuedByOrderAndYarn.set(key, currentIssued + (txn.transactionNetWeight || 0));
+      });
+      
+      if (orders.length > 0) {
+        for (const order of orders) {
+          // Store order details
+          const orderDetails = {
+            orderNumber: order.orderNumber,
+            floor: order.currentFloor || 'N/A',
+            priority: order.priority || 'N/A',
+            status: order.status || 'N/A',
+            createdAt: order.createdAt ? new Date(order.createdAt).toLocaleDateString() : 'N/A',
+            updatedAt: order.updatedAt ? new Date(order.updatedAt).toLocaleDateString() : 'N/A',
+            orderNote: order.orderNote || 'N/A',
+            articles: [],
+            yarnRequirements: []
+          };
           
-          if (articles.length > 0) {
-            // Helper function to determine current floor from floorQuantities
-            const getCurrentFloor = (article) => {
-              if (!article.floorQuantities) return 'N/A';
-              const floors = ['warehouse', 'branding', 'finalChecking', 'boarding', 'washing', 'checking', 'linking', 'knitting'];
-              for (const floor of floors) {
-                const floorData = article.floorQuantities[floor];
-                if (floorData && (floorData.completed > 0 || floorData.remaining > 0)) {
-                  const floorNames = {
-                    'knitting': 'Knitting', 'linking': 'Linking', 'checking': 'Checking',
-                    'washing': 'Washing', 'boarding': 'Boarding', 'finalChecking': 'Final Checking',
-                    'branding': 'Branding', 'warehouse': 'Warehouse'
-                  };
-                  return floorNames[floor] || floor;
+          if (!order.articles || order.articles.length === 0) {
+            console.log(`[getYarnIssue] Order ${order.orderNumber} has no articles`);
+            ordersWithDetails.push(orderDetails);
+            continue;
+          }
+          
+          console.log(`[getYarnIssue] Processing order ${order.orderNumber} with ${order.articles.length} articles`);
+          const yarnReqMap = new Map(); // Aggregate by yarn name per order
+          
+          // Process each article
+          for (const article of order.articles) {
+            // Store article details
+            const articleDetails = {
+              articleNumber: article.articleNumber || 'N/A',
+              plannedQuantity: article.plannedQuantity || 0,
+              completedQuantity: article.completedQuantity || 0,
+              status: article.status || 'N/A',
+              priority: article.priority || 'N/A',
+              linkingType: article.linkingType || 'N/A',
+              progress: article.progress || 0,
+              remarks: article.remarks || '',
+              machine: article.machineId ? 
+                `${article.machineId.machineCode || ''} ${article.machineId.machineNumber || ''}`.trim() || 'N/A' : 
+                'N/A'
+            };
+            orderDetails.articles.push(articleDetails);
+            
+            if (!article.plannedQuantity || article.plannedQuantity === 0) {
+              console.log(`[getYarnIssue] Article ${article.articleNumber} has zero planned quantity`);
+              continue;
+            }
+            
+            // Fetch product by articleNumber (similar to frontend)
+            try {
+              const product = await Product.findOne({ 
+                softwareCode: article.articleNumber.toUpperCase() 
+              })
+                .populate({
+                  path: 'bom.yarnCatalogId',
+                  select: 'yarnName yarnType'
+                })
+                .select('bom styleCode')
+                .lean();
+              
+              if (!product || !product.bom || product.bom.length === 0) {
+                console.log(`[getYarnIssue] No product or BOM found for article ${article.articleNumber}`);
+                continue;
+              }
+              
+              console.log(`[getYarnIssue] Found product for article ${article.articleNumber} with ${product.bom.length} BOM items`);
+              
+              for (const bomItem of product.bom) {
+                const yarnName = bomItem.yarnName || (bomItem.yarnCatalogId?.yarnName) || 'Unknown Yarn';
+                const quantityPerUnit = bomItem.quantity || 0; // in grams
+                const totalGrams = quantityPerUnit * article.plannedQuantity;
+                const totalKg = totalGrams / 1000;
+                
+                if (yarnReqMap.has(yarnName)) {
+                  const existing = yarnReqMap.get(yarnName);
+                  existing.requiredQty += totalKg;
+                } else {
+                  yarnReqMap.set(yarnName, {
+                    yarnName,
+                    requiredQty: totalKg,
+                    orderNumber: order.orderNumber,
+                    floor: order.currentFloor || 'N/A'
+                  });
                 }
               }
-              return 'Knitting';
+            } catch (productError) {
+              console.error(`[getYarnIssue] Error fetching product for article ${article.articleNumber}:`, productError.message);
+              continue;
+            }
+          }
+          
+          // Add yarn requirements with issued quantities
+          yarnReqMap.forEach((req) => {
+            const key = `${req.orderNumber}|${req.yarnName}`;
+            const issuedQty = issuedByOrderAndYarn.get(key) || 0;
+            const requirement = {
+              ...req,
+              issuedQty: issuedQty,
+              remainingQty: Math.max(0, req.requiredQty - issuedQty),
+              status: issuedQty === 0 ? 'Not Issued' : (issuedQty >= req.requiredQty ? 'Issued' : 'Partially Issued')
             };
-            
-            const totalPlannedQty = articles.reduce((sum, art) => sum + (art.plannedQuantity || 0), 0);
-            const totalCompletedQty = articles.reduce((sum, art) => sum + (art.completedQuantity || 0), 0);
-            const completionRate = totalPlannedQty > 0 ? Math.round((totalCompletedQty / totalPlannedQty) * 100) : 0;
-            
-            articlesSection = `
-              <div class="chart-container" style="margin-top: 30px;">
-                <h4>📋 Articles for Order ${orderNumber}</h4>
-                <div class="kpi-grid" style="margin-bottom: 20px;">
-                  <div class="kpi-item">
-                    <div class="kpi-label">Total Articles</div>
-                    <div class="kpi-value">${articles.length}</div>
-                  </div>
-                  <div class="kpi-item">
-                    <div class="kpi-label">Planned Qty</div>
-                    <div class="kpi-value">${totalPlannedQty.toLocaleString()}</div>
-                  </div>
-                  <div class="kpi-item">
-                    <div class="kpi-label">Completed Qty</div>
-                    <div class="kpi-value">${totalCompletedQty.toLocaleString()}</div>
-                  </div>
-                  <div class="kpi-item">
-                    <div class="kpi-label">Completion</div>
-                    <div class="kpi-value">${completionRate}%</div>
-                  </div>
+            yarnRequirements.push(requirement);
+            orderDetails.yarnRequirements.push(requirement);
+          });
+          
+          ordersWithDetails.push(orderDetails);
+        }
+      }
+      
+      // Now build the response combining issued transactions and requirements
+      const limitedTransactions = processedTransactions.slice(0, parseInt(limit) || 50);
+      const totalCount = processedTransactions.length;
+      const totalNetWeight = limitedTransactions.reduce((sum, txn) => sum + (txn.transactionNetWeight || 0), 0);
+      const totalCones = limitedTransactions.reduce((sum, txn) => sum + (txn.transactionConeCount || 0), 0);
+      
+      // Calculate totals from requirements
+      const totalRequired = yarnRequirements.reduce((sum, r) => sum + r.requiredQty, 0);
+      const totalIssued = yarnRequirements.reduce((sum, r) => sum + r.issuedQty, 0);
+      const totalRemaining = yarnRequirements.reduce((sum, r) => sum + r.remainingQty, 0);
+      const uniqueOrders = [...new Set(yarnRequirements.map(r => r.orderNumber))];
+      
+      // Build HTML for orders with full details
+      let ordersHtml = '';
+      ordersWithDetails.forEach((orderData) => {
+        const statusColor = orderData.status === 'Completed' ? '#d4edda' : orderData.status === 'In Progress' ? '#d1ecf1' : orderData.status === 'On Hold' ? '#fff3cd' : orderData.status === 'Cancelled' ? '#f8d7da' : '#e2e3e5';
+        const statusTextColor = orderData.status === 'Completed' ? '#155724' : orderData.status === 'In Progress' ? '#0c5460' : orderData.status === 'On Hold' ? '#856404' : orderData.status === 'Cancelled' ? '#721c24' : '#383d41';
+        const priorityColor = orderData.priority === 'Urgent' ? '#f8d7da' : orderData.priority === 'High' ? '#fff3cd' : orderData.priority === 'Medium' ? '#d1ecf1' : '#e2e3e5';
+        
+        // Calculate order totals
+        const totalPlannedQty = orderData.articles.reduce((sum, art) => sum + (art.plannedQuantity || 0), 0);
+        const totalCompletedQty = orderData.articles.reduce((sum, art) => sum + (art.completedQuantity || 0), 0);
+        const orderTotalRequired = orderData.yarnRequirements.reduce((sum, r) => sum + r.requiredQty, 0);
+        const orderTotalIssued = orderData.yarnRequirements.reduce((sum, r) => sum + r.issuedQty, 0);
+        
+        ordersHtml += `
+          <div style="margin-bottom: 30px; padding: 20px; background: rgba(59, 130, 246, 0.05); border-left: 4px solid #3b82f6; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 15px;">
+              <div>
+                <h3 style="margin: 0 0 5px 0; color: #1e40af; font-size: 1.3em;">📋 Order ${orderData.orderNumber}</h3>
+                <div style="display: flex; gap: 15px; flex-wrap: wrap; margin-top: 8px;">
+                  <span style="background: ${statusColor}; color: ${statusTextColor}; padding: 4px 10px; border-radius: 4px; font-weight: 500; font-size: 0.9em;">${orderData.status}</span>
+                  <span style="background: ${priorityColor}; padding: 4px 10px; border-radius: 4px; font-weight: 500; font-size: 0.9em;">${orderData.priority}</span>
+                  <span style="background: #e3f2fd; padding: 4px 10px; border-radius: 4px; font-weight: 500; font-size: 0.9em;">${orderData.floor}</span>
                 </div>
+              </div>
+              <div style="text-align: right; color: #64748b; font-size: 0.9em;">
+                <div>Created: ${orderData.createdAt}</div>
+                <div>Updated: ${orderData.updatedAt}</div>
+              </div>
+            </div>
+            
+            ${orderData.orderNote && orderData.orderNote !== 'N/A' ? `
+              <div style="background: #f8f9fa; padding: 10px; border-radius: 4px; margin-bottom: 15px;">
+                <strong>Notes:</strong> ${orderData.orderNote}
+              </div>
+            ` : ''}
+            
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 20px;">
+              <div style="background: white; padding: 10px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                <div style="color: #64748b; font-size: 0.85em;">Articles</div>
+                <div style="font-size: 1.2em; font-weight: bold; color: #1e293b;">${orderData.articles.length}</div>
+              </div>
+              <div style="background: white; padding: 10px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                <div style="color: #64748b; font-size: 0.85em;">Planned Qty</div>
+                <div style="font-size: 1.2em; font-weight: bold; color: #1e293b;">${totalPlannedQty.toLocaleString()}</div>
+              </div>
+              <div style="background: white; padding: 10px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                <div style="color: #64748b; font-size: 0.85em;">Completed Qty</div>
+                <div style="font-size: 1.2em; font-weight: bold; color: #1e293b;">${totalCompletedQty.toLocaleString()}</div>
+              </div>
+              <div style="background: white; padding: 10px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                <div style="color: #64748b; font-size: 0.85em;">Yarn Required</div>
+                <div style="font-size: 1.2em; font-weight: bold; color: #1e293b;">${orderTotalRequired.toFixed(2)} kg</div>
+              </div>
+              <div style="background: white; padding: 10px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                <div style="color: #64748b; font-size: 0.85em;">Yarn Issued</div>
+                <div style="font-size: 1.2em; font-weight: bold; color: #1e293b;">${orderTotalIssued.toFixed(2)} kg</div>
+              </div>
+            </div>
+            
+            ${orderData.articles.length > 0 ? `
+              <div style="margin-bottom: 20px;">
+                <h4 style="margin: 0 0 10px 0; color: #334155; font-size: 1.1em;">📦 Articles (${orderData.articles.length})</h4>
                 <div class="table-container">
                   <table class="data-table">
                     <thead>
                       <tr>
                         <th>Article Number</th>
                         <th>Status</th>
-                        <th>Current Floor</th>
+                        <th>Priority</th>
+                        <th>Linking Type</th>
                         <th>Planned Qty</th>
                         <th>Completed Qty</th>
                         <th>Progress</th>
-                        <th>Priority</th>
-                        <th>Linking Type</th>
+                        <th>Machine</th>
                       </tr>
                     </thead>
                     <tbody>
-                      ${articles.map((art) => {
-                        const currentFloor = getCurrentFloor(art);
+                      ${orderData.articles.map(art => {
+                        const artStatusColor = art.status === 'Completed' ? '#d4edda' : art.status === 'In Progress' ? '#d1ecf1' : '#fff3cd';
+                        const artStatusTextColor = art.status === 'Completed' ? '#155724' : art.status === 'In Progress' ? '#0c5460' : '#856404';
                         return `
-                        <tr>
-                          <td><strong>${art.articleNumber || 'N/A'}</strong></td>
-                          <td><span style="background: ${art.status === 'Completed' ? '#d4edda' : art.status === 'In Progress' ? '#d1ecf1' : '#fff3cd'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${art.status || 'N/A'}</span></td>
-                          <td>${currentFloor}</td>
-                          <td>${(art.plannedQuantity || 0).toLocaleString()}</td>
-                          <td>${(art.completedQuantity || 0).toLocaleString()}</td>
-                          <td>${(art.progress || 0)}%</td>
-                          <td>${art.priority || 'N/A'}</td>
-                          <td>${art.linkingType || 'N/A'}</td>
-                        </tr>
-                      `;
+                          <tr>
+                            <td><strong>${art.articleNumber}</strong></td>
+                            <td><span style="background: ${artStatusColor}; color: ${artStatusTextColor}; padding: 4px 8px; border-radius: 4px; font-weight: 500; font-size: 0.85em;">${art.status}</span></td>
+                            <td>${art.priority}</td>
+                            <td>${art.linkingType}</td>
+                            <td>${art.plannedQuantity.toLocaleString()}</td>
+                            <td>${art.completedQuantity.toLocaleString()}</td>
+                            <td>${art.progress}%</td>
+                            <td>${art.machine}</td>
+                          </tr>
+                        `;
                       }).join('')}
                     </tbody>
                   </table>
                 </div>
               </div>
-            `;
-          }
-        }
-      } catch (articleError) {
-        console.error('Error fetching articles:', articleError);
-        // Continue without articles section if there's an error
+            ` : ''}
+            
+            ${orderData.yarnRequirements.length > 0 ? `
+              <div>
+                <h4 style="margin: 0 0 10px 0; color: #334155; font-size: 1.1em;">🧵 Yarn Requirements (${orderData.yarnRequirements.length})</h4>
+                <div class="table-container">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Yarn Name</th>
+                        <th>Required (kg)</th>
+                        <th>Issued (kg)</th>
+                        <th>Remaining (kg)</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${orderData.yarnRequirements.map(req => {
+                        const statusColor = req.status === 'Issued' ? '#d4edda' : req.status === 'Partially Issued' ? '#d1ecf1' : '#fff3cd';
+                        const statusTextColor = req.status === 'Issued' ? '#155724' : req.status === 'Partially Issued' ? '#0c5460' : '#856404';
+                        return `
+                          <tr>
+                            <td><strong>${req.yarnName}</strong></td>
+                            <td>${req.requiredQty.toFixed(2)}</td>
+                            <td>${req.issuedQty.toFixed(2)}</td>
+                            <td>${req.remainingQty.toFixed(2)}</td>
+                            <td><span style="background: ${statusColor}; color: ${statusTextColor}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${req.status}</span></td>
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ` : '<p style="color: #64748b; font-style: italic;">No yarn requirements found for this order.</p>'}
+          </div>
+        `;
+      });
+      
+      // Build transactions HTML if any exist
+      let transactionsHtml = '';
+      if (limitedTransactions.length > 0) {
+        transactionsHtml = `
+          <div class="chart-container" style="margin-top: 30px;">
+            <h4>📤 Yarn Issue Transactions</h4>
+            <div class="table-container">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Issue Date</th>
+                    <th>Yarn Name</th>
+                    <th>Order No</th>
+                    <th>Floor</th>
+                    <th>Net Weight (kg)</th>
+                    <th>Total Weight (kg)</th>
+                    <th>Cones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${limitedTransactions.map((txn) => `
+                    <tr>
+                      <td>${txn.transactionDate ? new Date(txn.transactionDate).toLocaleDateString() : 'N/A'}</td>
+                      <td>${txn.yarnName || txn.yarn?.yarnName || 'N/A'}</td>
+                      <td><strong>${txn.orderno || 'N/A'}</strong></td>
+                      <td><span style="background: #e3f2fd; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${txn.floor || 'N/A'}</span></td>
+                      <td>${(txn.transactionNetWeight || 0).toFixed(2)}</td>
+                      <td>${(txn.transactionTotalWeight || 0).toFixed(2)}</td>
+                      <td>${(txn.transactionConeCount || 0).toLocaleString()}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }
+      
+      return AI_TOOL_STYLES + `
+        <div class="ai-tool-response">
+          <h3>📤 Yarn Issue Status${orderNumber ? ` - Order ${orderNumber}` : ''}</h3>
+          
+          ${processedTransactions.length === 0 ? `
+            <div style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 15px; margin-bottom: 20px;">
+              <strong>ℹ️ No Yarn Has Been Issued Yet</strong>
+              <p style="margin: 10px 0 0 0;">Showing yarn requirements from production orders. Yarn needs to be issued through the Yarn Issue page.</p>
+            </div>
+          ` : ''}
+          
+          <div class="kpi-grid">
+            <div class="kpi-item">
+              <div class="kpi-label">Total Orders</div>
+              <div class="kpi-value">${ordersWithDetails.length}</div>
+              <div class="kpi-change">Production Orders</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">Total Articles</div>
+              <div class="kpi-value">${ordersWithDetails.reduce((sum, o) => sum + o.articles.length, 0)}</div>
+              <div class="kpi-change">Articles</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">Orders with Requirements</div>
+              <div class="kpi-value">${uniqueOrders.length}</div>
+              <div class="kpi-change">Orders</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">Total Required</div>
+              <div class="kpi-value">${totalRequired.toFixed(2)}</div>
+              <div class="kpi-change">kg</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">Total Issued</div>
+              <div class="kpi-value">${totalIssued.toFixed(2)}</div>
+              <div class="kpi-change">kg</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">Remaining</div>
+              <div class="kpi-value">${totalRemaining.toFixed(2)}</div>
+              <div class="kpi-change">kg</div>
+            </div>
+            ${processedTransactions.length > 0 ? `
+              <div class="kpi-item">
+                <div class="kpi-label">Transactions</div>
+                <div class="kpi-value">${totalCount}</div>
+                <div class="kpi-change">Records</div>
+              </div>
+            ` : ''}
+          </div>
+          
+          <div class="chart-container">
+            <h4>📋 Production Orders with Articles and Yarn Requirements</h4>
+            ${ordersHtml || '<p>No production orders found.</p>'}
+          </div>
+          
+          ${transactionsHtml}
+          
+          <p class="summary">Showing ${ordersWithDetails.length} production order(s) with ${ordersWithDetails.reduce((sum, o) => sum + o.articles.length, 0)} total articles. Yarn requirements calculated from production order BOMs${processedTransactions.length > 0 ? ` and ${totalCount} issued transaction(s)` : ''}. ${totalRemaining > 0 ? `There is ${totalRemaining.toFixed(2)} kg remaining to be issued.` : ordersWithDetails.length > 0 ? 'All required yarn has been issued.' : 'No yarn requirements found.'}</p>
+        </div>
+      `;
+    } catch (error) {
+      console.error('[getYarnIssue] Error fetching yarn requirements:', error);
+      // Fall back to showing just transactions if requirements fetch fails
+      if (processedTransactions.length > 0) {
+        // Show transactions only
+        const limitedTransactions = processedTransactions.slice(0, parseInt(limit) || 50);
+        const totalCount = processedTransactions.length;
+        const totalNetWeight = limitedTransactions.reduce((sum, txn) => sum + (txn.transactionNetWeight || 0), 0);
+        const totalCones = limitedTransactions.reduce((sum, txn) => sum + (txn.transactionConeCount || 0), 0);
+        
+        const transactionsHtml = `
+          <div class="chart-container">
+            <h4>📋 Yarn Issue Records</h4>
+            <div class="table-container">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Issue Date</th>
+                    <th>Yarn Name</th>
+                    <th>Order No</th>
+                    <th>Floor</th>
+                    <th>Net Weight (kg)</th>
+                    <th>Total Weight (kg)</th>
+                    <th>Cones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${limitedTransactions.map((txn) => `
+                    <tr>
+                      <td>${txn.transactionDate ? new Date(txn.transactionDate).toLocaleDateString() : 'N/A'}</td>
+                      <td>${txn.yarnName || txn.yarn?.yarnName || 'N/A'}</td>
+                      <td><strong>${txn.orderno || 'N/A'}</strong></td>
+                      <td><span style="background: #e3f2fd; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${txn.floor || 'N/A'}</span></td>
+                      <td>${(txn.transactionNetWeight || 0).toLocaleString()}</td>
+                      <td>${(txn.transactionTotalWeight || 0).toLocaleString()}</td>
+                      <td>${(txn.transactionConeCount || 0).toLocaleString()}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+        
+        return AI_TOOL_STYLES + `
+          <div class="ai-tool-response">
+            <h3>📤 Yarn Issue${orderNumber ? ` - Order ${orderNumber}` : ''}</h3>
+            
+            <div class="kpi-grid">
+              <div class="kpi-item">
+                <div class="kpi-label">Total Issues</div>
+                <div class="kpi-value">${totalCount.toLocaleString()}</div>
+                <div class="kpi-change">Records</div>
+              </div>
+              <div class="kpi-item">
+                <div class="kpi-label">Total Net Weight</div>
+                <div class="kpi-value">${totalNetWeight.toLocaleString()}</div>
+                <div class="kpi-change">kg</div>
+              </div>
+              <div class="kpi-item">
+                <div class="kpi-label">Total Cones</div>
+                <div class="kpi-value">${totalCones.toLocaleString()}</div>
+                <div class="kpi-change">Issued</div>
+              </div>
+            </div>
+            
+            ${transactionsHtml}
+            
+            <p class="summary">Found ${totalCount.toLocaleString()} yarn issue records${totalCount > limitedTransactions.length ? ` (showing ${limitedTransactions.length} of ${totalCount})` : ''} with total net weight of ${totalNetWeight.toLocaleString()} kg and ${totalCones.toLocaleString()} cones issued.${orderNumber ? ` Filtered by order number: ${orderNumber}` : ''}</p>
+          </div>
+        `;
+      } else {
+        return generateHTMLResponse('Error', `Failed to retrieve yarn issue data: ${error.message}`);
       }
     }
-    
-    const html = AI_TOOL_STYLES + `
-      <div class="ai-tool-response">
-        <h3>📤 Yarn Issue${orderNumber ? ` - Order ${orderNumber}` : ''}</h3>
-        
-        <div class="kpi-grid">
-          <div class="kpi-item">
-            <div class="kpi-label">Total Issues</div>
-            <div class="kpi-value">${totalCount.toLocaleString()}</div>
-            <div class="kpi-change">Records</div>
-          </div>
-          <div class="kpi-item">
-            <div class="kpi-label">Total Net Weight</div>
-            <div class="kpi-value">${totalNetWeight.toLocaleString()}</div>
-            <div class="kpi-change">kg</div>
-          </div>
-          <div class="kpi-item">
-            <div class="kpi-label">Total Cones</div>
-            <div class="kpi-value">${totalCones.toLocaleString()}</div>
-            <div class="kpi-change">Issued</div>
-          </div>
-        </div>
-        
-        <div class="chart-container">
-          <h4>📋 Yarn Issue Records</h4>
-          <div class="table-container">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Issue Date</th>
-                  <th>Yarn Name</th>
-                  <th>Order No</th>
-                  <th>Floor</th>
-                  <th>Net Weight (kg)</th>
-                  <th>Total Weight (kg)</th>
-                  <th>Cones</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${limitedTransactions.map((txn) => `
-                  <tr>
-                    <td>${txn.transactionDate ? new Date(txn.transactionDate).toLocaleDateString() : 'N/A'}</td>
-                    <td>${txn.yarnName || txn.yarn?.yarnName || 'N/A'}</td>
-                    <td><strong>${txn.orderno || 'N/A'}</strong></td>
-                    <td><span style="background: #e3f2fd; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${txn.floor || 'N/A'}</span></td>
-                    <td>${(txn.transactionNetWeight || 0).toLocaleString()}</td>
-                    <td>${(txn.transactionTotalWeight || 0).toLocaleString()}</td>
-                    <td>${(txn.transactionConeCount || 0).toLocaleString()}</td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        
-        ${articlesSection}
-        
-        <p class="summary">Found ${totalCount.toLocaleString()} yarn issue records${totalCount > limitedTransactions.length ? ` (showing ${limitedTransactions.length} of ${totalCount})` : ''} with total net weight of ${totalNetWeight.toLocaleString()} kg and ${totalCones.toLocaleString()} cones issued.${orderNumber ? ` Filtered by order number: ${orderNumber}` : ''} Records are sorted by Order Number (ascending), then by date (newest first).</p>
-      </div>
-    `;
-    
-    return html;
   } catch (error) {
     console.error('Error in getYarnIssue:', error);
     return generateHTMLResponse('Error', `Failed to retrieve yarn issue records: ${error.message}`);
@@ -5302,19 +6607,24 @@ export const getYarnReturn = async (params = {}) => {
   try {
     const { limit = 50 } = params;
     
+    console.log(`[getYarnReturn] Fetching yarn return data`);
+    
     // Get all production orders
     const productionOrders = await ProductionOrder.find({})
       .select('orderNumber currentFloor status updatedAt createdAt')
       .sort({ updatedAt: -1 })
       .lean();
+    console.log(`[getYarnReturn] Found ${productionOrders.length} production orders`);
     
     // Get all issued transactions
     const allIssuedTransactions = await yarnTransactionService.getAllYarnIssued({});
+    console.log(`[getYarnReturn] Found ${Array.isArray(allIssuedTransactions) ? allIssuedTransactions.length : 0} issued transactions`);
     
     // Get all returned transactions
     const filters = { transaction_type: 'yarn_returned' };
     const allReturnedTransactions = await yarnTransactionService.queryYarnTransactions(filters);
     const returnedTransactions = Array.isArray(allReturnedTransactions) ? allReturnedTransactions : [];
+    console.log(`[getYarnReturn] Found ${returnedTransactions.length} returned transactions`);
     
     // Process each order to calculate pending returns (matching frontend logic)
     const pendingReturns = [];
@@ -5556,10 +6866,13 @@ export const getYarnReturn = async (params = {}) => {
       </div>
     `;
     
-    if (limitedPendingReturns.length === 0 && limitedCompletedReturns.length === 0) {
+    // Only return error if there's truly no data at all
+    if (totalPendingOrders === 0 && totalCompletedReturns === 0 && totalClearedOrders === 0) {
+      console.log(`[getYarnReturn] No data found: pendingOrders=${totalPendingOrders}, completedReturns=${totalCompletedReturns}, clearedOrders=${totalClearedOrders}`);
       return generateHTMLResponse('No Yarn Return Records Found', 'No yarn return records found in the system.');
     }
     
+    console.log(`[getYarnReturn] Returning HTML with ${totalPendingOrders} pending orders and ${totalCompletedReturns} completed returns`);
     return html;
   } catch (error) {
     console.error('Error in getYarnReturn:', error);
@@ -5595,13 +6908,19 @@ export const getYarnPurchaseOrders = async (params = {}) => {
       queryParams.statusCode = status;
     }
     
+    console.log(`[getYarnPurchaseOrders] Fetching purchase orders with params:`, queryParams);
     const purchaseOrders = await yarnPurchaseOrderService.getPurchaseOrders(queryParams);
+    console.log(`[getYarnPurchaseOrders] Received ${Array.isArray(purchaseOrders) ? purchaseOrders.length : 0} purchase orders`);
+    
     const orders = Array.isArray(purchaseOrders) ? purchaseOrders : [];
     const limitedOrders = orders.slice(0, parseInt(limit) || 50);
     
     if (orders.length === 0) {
+      console.log(`[getYarnPurchaseOrders] No purchase orders found, returning empty message`);
       return generateHTMLResponse('No Purchase Orders Found', 'No yarn purchase orders found.');
     }
+    
+    console.log(`[getYarnPurchaseOrders] Processing ${limitedOrders.length} orders for display`);
     
     const totalCount = orders.length;
     const statusCounts = {};
@@ -5641,15 +6960,19 @@ export const getYarnPurchaseOrders = async (params = {}) => {
                 </tr>
               </thead>
               <tbody>
-                ${limitedOrders.map((po) => `
+                ${limitedOrders.map((po) => {
+                  const supplierName = po.supplier?.brandName || (typeof po.supplier === 'string' ? po.supplier : 'N/A');
+                  const status = po.currentStatus || po.status || 'N/A';
+                  return `
                   <tr>
                     <td>${po.poNumber || 'N/A'}</td>
                     <td>${po.createDate ? new Date(po.createDate).toLocaleDateString() : 'N/A'}</td>
-                    <td>${po.supplier?.brandName || po.supplier || 'N/A'}</td>
+                    <td>${supplierName}</td>
                     <td>₹${(po.totalAmount || 0).toLocaleString()}</td>
-                    <td>${po.currentStatus || po.status || 'N/A'}</td>
+                    <td><span style="background: ${status === 'goods_received' ? '#d4edda' : status === 'in_transit' ? '#d1ecf1' : '#fff3cd'}; padding: 4px 8px; border-radius: 4px; font-weight: 500;">${status.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}</span></td>
                   </tr>
-                `).join('')}
+                `;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -5668,27 +6991,53 @@ export const getYarnPurchaseOrders = async (params = {}) => {
 
 /**
  * Get yarn types
- * @param {Object} params - Parameters
+ * @param {Object} params - Parameters with optional filters (name, status, yarnTypeName, yarnSubtype, details)
  * @returns {Promise<string>} HTML string with yarn types
  */
 export const getYarnTypes = async (params = {}) => {
   try {
-    const { limit = 50 } = params;
+    const { limit = 50, page = 1, name, yarnTypeName, status, yarnSubtype, details } = params;
     
-    const yarnTypes = await yarnTypeService.queryYarnTypes({}, { limit: parseInt(limit) || 50 });
+    // Build filter object
+    let filter = {};
+    if (name || yarnTypeName) {
+      filter.name = { $regex: name || yarnTypeName, $options: 'i' };
+    }
+    if (status) {
+      filter.status = status.toLowerCase();
+    }
+    if (yarnSubtype || details) {
+      // Filter by details.subtype
+      filter['details.subtype'] = { $regex: yarnSubtype || details, $options: 'i' };
+    }
+    
+    const yarnTypes = await yarnTypeService.queryYarnTypes(filter, { 
+      limit: parseInt(limit) || 50,
+      page: parseInt(page) || 1
+    });
     
     if (!yarnTypes.results || yarnTypes.results.length === 0) {
-      return generateHTMLResponse('No Yarn Types Found', 'No yarn types found in the system.');
+      const filterSummary = Object.keys(filter).length > 0 
+        ? ` with filters: ${Object.keys(filter).join(', ')}` 
+        : '';
+      return generateHTMLResponse('No Yarn Types Found', `No yarn types found${filterSummary}.`);
     }
     
     // Calculate summary statistics
     const totalCount = yarnTypes.totalResults || yarnTypes.results.length;
-    const activeCount = yarnTypes.results.filter(t => t.status === 'Active' || t.status === 'active').length;
-    const inactiveCount = yarnTypes.results.filter(t => t.status === 'Inactive' || t.status === 'inactive').length;
+    const activeCount = yarnTypes.results.filter(t => t.status === 'active' || t.status === 'Active').length;
+    const inactiveCount = yarnTypes.results.filter(t => t.status === 'inactive' || t.status === 'Inactive').length;
+    
+    // Build filter summary
+    const filterSummary = [];
+    if (name || yarnTypeName) filterSummary.push(`name: ${name || yarnTypeName}`);
+    if (status) filterSummary.push(`status: ${status}`);
+    if (yarnSubtype || details) filterSummary.push(`subtype: ${yarnSubtype || details}`);
+    const filterText = filterSummary.length > 0 ? ` (filtered by ${filterSummary.join(', ')})` : '';
     
     const html = AI_TOOL_STYLES + `
       <div class="ai-tool-response">
-        <h3>🧵 Yarn Types</h3>
+        <h3>🧵 Yarn Types${filterText}</h3>
         
         <!-- Summary KPIs -->
         <div class="kpi-grid">
@@ -5717,24 +7066,31 @@ export const getYarnTypes = async (params = {}) => {
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Details/Subtypes</th>
                   <th>Created At</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                ${yarnTypes.results.map((type) => `
+                ${yarnTypes.results.map((type) => {
+                  const detailsList = type.details && Array.isArray(type.details) && type.details.length > 0
+                    ? type.details.map(d => d.subtype || 'N/A').join(', ')
+                    : 'N/A';
+                  return `
                   <tr>
                     <td><strong>${type.name || 'N/A'}</strong></td>
+                    <td>${detailsList}</td>
                     <td>${type.createdAt ? new Date(type.createdAt).toLocaleString() : 'N/A'}</td>
                     <td><span style="background: ${type.status === 'active' ? '#d4edda' : '#f8d7da'}; padding: 4px 8px; border-radius: 4px; font-weight: 500; text-transform: capitalize;">${type.status || 'N/A'}</span></td>
                   </tr>
-                `).join('')}
+                `;
+                }).join('')}
               </tbody>
             </table>
           </div>
         </div>
         
-        <p class="summary">Found ${totalCount.toLocaleString()} yarn types${yarnTypes.totalResults > yarnTypes.results.length ? ` (showing ${yarnTypes.results.length} of ${yarnTypes.totalResults})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
+        <p class="summary">Found ${totalCount.toLocaleString()} yarn types${filterText}${yarnTypes.totalResults > yarnTypes.results.length ? ` (showing ${yarnTypes.results.length} of ${yarnTypes.totalResults})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
       </div>
     `;
     
@@ -5910,14 +7266,19 @@ export const getYarnCountSizes = async (params = {}) => {
 
 /**
  * Get yarn colors
- * @param {Object} params - Parameters
+ * @param {Object} params - Parameters with optional page and limit
  * @returns {Promise<string>} HTML string with colors
  */
 export const getYarnColors = async (params = {}) => {
   try {
-    const { limit = 50 } = params;
+    const { limit = 50, page = 1 } = params;
+    const currentPage = parseInt(page) || 1;
+    const pageLimit = parseInt(limit) || 50;
     
-    const colors = await colorService.queryColors({}, { limit: parseInt(limit) || 50 });
+    const colors = await colorService.queryColors({}, { 
+      limit: pageLimit,
+      page: currentPage
+    });
     
     if (!colors.results || colors.results.length === 0) {
       return generateHTMLResponse('No Colors Found', 'No yarn colors found in the system.');
@@ -5925,8 +7286,10 @@ export const getYarnColors = async (params = {}) => {
     
     // Calculate summary statistics
     const totalCount = colors.totalResults || colors.results.length;
+    const totalPages = colors.totalPages || Math.ceil(totalCount / pageLimit);
     const activeCount = colors.results.filter(c => c.status === 'Active' || c.status === 'active').length;
     const inactiveCount = colors.results.filter(c => c.status === 'Inactive' || c.status === 'inactive').length;
+    const paginationHTML = generatePaginationHTML(currentPage, totalPages, totalCount, 'yarn colors');
     
     const html = AI_TOOL_STYLES + `
       <div class="ai-tool-response">
@@ -5980,7 +7343,8 @@ export const getYarnColors = async (params = {}) => {
           </div>
         </div>
         
-        <p class="summary">Found ${totalCount.toLocaleString()} colors${colors.totalResults > colors.results.length ? ` (showing ${colors.results.length} of ${colors.totalResults})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
+        ${paginationHTML}
+        <p class="summary">Found ${totalCount.toLocaleString()} colors${totalCount > colors.results.length ? ` (showing ${colors.results.length} of ${totalCount} on page ${currentPage})` : ''} with ${activeCount} active and ${inactiveCount} inactive.</p>
       </div>
     `;
     
@@ -6077,23 +7441,98 @@ export const getYarnBlends = async (params = {}) => {
  */
 export const getRawMaterials = async (params = {}) => {
   try {
-    const { limit = 50 } = params;
+    const { 
+      limit = 50, 
+      page = 1,
+      groupName,
+      type,
+      brand,
+      color,
+      material,
+      shade,
+      unit,
+      name,
+      mrp,
+      articleNo,
+      hsnCode,
+      gst,
+      countSize,
+      description,
+      sortBy = 'createdAt:desc'
+    } = params;
     
-    const rawMaterials = await rawMaterialService.queryRawMaterials({}, { limit: parseInt(limit) || 50 });
+    // Build filter object - support ALL fields
+    const filter = {};
+    if (groupName) filter.groupName = { $regex: groupName, $options: 'i' };
+    if (type) filter.type = { $regex: type, $options: 'i' };
+    if (brand) filter.brand = { $regex: brand, $options: 'i' };
+    if (color) filter.color = { $regex: color, $options: 'i' };
+    if (material) filter.material = { $regex: material, $options: 'i' };
+    if (shade) filter.shade = { $regex: shade, $options: 'i' };
+    if (unit) filter.unit = { $regex: unit, $options: 'i' };
+    if (name) filter.name = { $regex: name, $options: 'i' };
+    if (mrp) filter.mrp = { $regex: mrp, $options: 'i' };
+    if (articleNo) filter.articleNo = { $regex: articleNo, $options: 'i' };
+    if (hsnCode) filter.hsnCode = { $regex: hsnCode, $options: 'i' };
+    if (gst) filter.gst = { $regex: gst, $options: 'i' };
+    if (countSize) filter.countSize = { $regex: countSize, $options: 'i' };
+    if (description) filter.description = { $regex: description, $options: 'i' };
+    
+    const options = {
+      limit: parseInt(limit) || 50,
+      page: parseInt(page) || 1,
+      sortBy: sortBy || 'createdAt:desc'
+    };
+    
+    const rawMaterials = await rawMaterialService.queryRawMaterials(filter, options);
     
     if (!rawMaterials.results || rawMaterials.results.length === 0) {
-      return generateHTMLResponse('No Raw Materials Found', 'No raw materials found in the system.');
+      const filterSummary = Object.keys(filter).length > 0 
+        ? ` with filters: ${Object.keys(filter).join(', ')}` 
+        : '';
+      return generateHTMLResponse('No Raw Materials Found', `No raw materials found${filterSummary}.`);
     }
     
-    // Calculate summary statistics
-    const totalCount = rawMaterials.totalResults || rawMaterials.results.length;
+    // Get all unique values for categorization
+    const allMaterials = await rawMaterialService.queryRawMaterials({}, { limit: 10000 });
+    const totalCount = rawMaterials.totalResults || 0;
+    const totalPages = rawMaterials.totalPages || 1;
+    const currentPage = rawMaterials.page || 1;
+    
+    // Calculate summary statistics from all materials
+    const allGroupNames = [...new Set(allMaterials.results?.map(m => m.groupName).filter(Boolean) || [])];
+    const allTypes = [...new Set(allMaterials.results?.map(m => m.type).filter(Boolean) || [])];
+    const allBrands = [...new Set(allMaterials.results?.map(m => m.brand).filter(Boolean) || [])];
+    const allColors = [...new Set(allMaterials.results?.map(m => m.color).filter(Boolean) || [])];
+    
+    // Current page statistics
     const activeCount = rawMaterials.results.filter(m => m.status === 'Active' || m.status === 'active').length;
     const inactiveCount = rawMaterials.results.filter(m => m.status === 'Inactive' || m.status === 'inactive').length;
-    const categories = [...new Set(rawMaterials.results.map(m => m.category).filter(Boolean))];
+    const categories = [...new Set(rawMaterials.results.map(m => m.groupName).filter(Boolean))];
+    
+    // Build filter summary - include ALL applied filters
+    const appliedFilters = [];
+    if (groupName) appliedFilters.push(`Group: ${groupName}`);
+    if (type) appliedFilters.push(`Type: ${type}`);
+    if (brand) appliedFilters.push(`Brand: ${brand}`);
+    if (color) appliedFilters.push(`Color: ${color}`);
+    if (material) appliedFilters.push(`Material: ${material}`);
+    if (shade) appliedFilters.push(`Shade: ${shade}`);
+    if (unit) appliedFilters.push(`Unit: ${unit}`);
+    if (name) appliedFilters.push(`Name: ${name}`);
+    if (mrp) appliedFilters.push(`MRP: ${mrp}`);
+    if (articleNo) appliedFilters.push(`Article No: ${articleNo}`);
+    if (hsnCode) appliedFilters.push(`HSN Code: ${hsnCode}`);
+    if (gst) appliedFilters.push(`GST: ${gst}`);
+    if (countSize) appliedFilters.push(`Count Size: ${countSize}`);
+    if (description) appliedFilters.push(`Description: ${description}`);
+    
+    const filterSummary = appliedFilters.length > 0 ? `<p style="margin: 10px 0; padding: 10px; background: #e3f2fd; border-radius: 4px; color: #1976d2;"><strong>Filters Applied:</strong> ${appliedFilters.join(', ')}</p>` : '';
     
     const html = AI_TOOL_STYLES + `
       <div class="ai-tool-response">
         <h3>📦 Raw Materials</h3>
+        ${filterSummary}
         
         <!-- Summary KPIs -->
         <div class="kpi-grid">
@@ -6123,9 +7562,10 @@ export const getRawMaterials = async (params = {}) => {
                 <tr>
                   <th>Group Name</th>
                   <th>Name</th>
+                  <th>Type</th>
+                  <th>Brand</th>
                   <th>Color</th>
                   <th>Unit</th>
-                  <th>Material Code</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -6134,9 +7574,10 @@ export const getRawMaterials = async (params = {}) => {
                   <tr>
                     <td>${material.groupName || 'N/A'}</td>
                     <td>${material.name || 'N/A'}</td>
+                    <td>${material.type || 'N/A'}</td>
+                    <td>${material.brand || 'N/A'}</td>
                     <td>${material.color || 'N/A'}</td>
                     <td>${material.unit || 'N/A'}</td>
-                    <td>${material.materialCode || 'N/A'}</td>
                     <td>${material.status || 'N/A'}</td>
                   </tr>
                 `).join('')}
@@ -6145,7 +7586,11 @@ export const getRawMaterials = async (params = {}) => {
           </div>
         </div>
         
-        <p class="summary">Found ${totalCount.toLocaleString()} raw materials${rawMaterials.totalResults > rawMaterials.results.length ? ` (showing ${rawMaterials.results.length} of ${rawMaterials.totalResults})` : ''} across ${categories.length} categories with ${activeCount} active items.</p>
+        ${generatePaginationHTML(currentPage, totalPages, totalCount, 'raw materials')}
+        
+        <p class="summary">Found ${totalCount.toLocaleString()} raw materials${rawMaterials.totalResults > rawMaterials.results.length ? ` (showing ${rawMaterials.results.length} of ${rawMaterials.totalResults} on page ${currentPage})` : ''} across ${categories.length} categories with ${activeCount} active items.</p>
+        
+        ${appliedFilters.length > 0 ? `<p style="margin-top: 10px; color: #666; font-size: 12px;">💡 Tip: Remove filters to see all raw materials. Try: "show me all raw materials" or "raw materials by [group/type/brand/color]"</p>` : ''}
       </div>
     `;
     
@@ -6153,6 +7598,83 @@ export const getRawMaterials = async (params = {}) => {
   } catch (error) {
     console.error('Error in getRawMaterials:', error);
     return generateHTMLResponse('Error', `Failed to retrieve raw materials: ${error.message}`);
+  }
+};
+
+/**
+ * Get unique colors available in raw materials
+ * @param {Object} params - Parameters
+ * @returns {Promise<string>} HTML string with available colors
+ */
+export const getRawMaterialColors = async (params = {}) => {
+  try {
+    // Get all raw materials to extract unique colors
+    const allMaterials = await rawMaterialService.queryRawMaterials({}, { limit: 10000 });
+    
+    // Extract unique colors
+    const allColors = [...new Set(allMaterials.results?.map(m => m.color).filter(c => c && c !== 'N/A' && c.trim() !== '') || [])];
+    allColors.sort(); // Sort alphabetically
+    
+    // Count materials per color
+    const colorCounts = {};
+    allMaterials.results?.forEach(m => {
+      if (m.color && m.color !== 'N/A' && m.color.trim() !== '') {
+        colorCounts[m.color] = (colorCounts[m.color] || 0) + 1;
+      }
+    });
+    
+    const html = AI_TOOL_STYLES + `
+      <div class="ai-tool-response">
+        <h3>🎨 Available Colors in Raw Materials</h3>
+        
+        <!-- Summary KPIs -->
+        <div class="kpi-grid">
+          <div class="kpi-item">
+            <div class="kpi-label">Total Colors</div>
+            <div class="kpi-value">${allColors.length}</div>
+            <div class="kpi-change">Unique Colors</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Total Materials</div>
+            <div class="kpi-value">${allMaterials.results?.length || 0}</div>
+            <div class="kpi-change">In System</div>
+          </div>
+        </div>
+        
+        <!-- Colors List -->
+        <div class="chart-container">
+          <h4>📋 Available Colors</h4>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Color</th>
+                  <th>Materials Count</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${allColors.map((color) => `
+                  <tr>
+                    <td><strong style="text-transform: capitalize;">${color}</strong></td>
+                    <td>${colorCounts[color] || 0}</td>
+                    <td><button onclick="window.parent.postMessage({type: 'ai_tool_action', action: 'getRawMaterials', params: {color: '${color}'}}, '*')" style="background: #3b82f6; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.9em;">View Materials</button></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <p class="summary">Found ${allColors.length} unique colors in raw materials. Click "View Materials" to see all materials in a specific color.</p>
+        <p style="margin-top: 10px; color: #666; font-size: 12px;">💡 Tip: Ask me "raw materials in [color]" to see materials in a specific color, or click the buttons above.</p>
+      </div>
+    `;
+    
+    return html;
+  } catch (error) {
+    console.error('Error in getRawMaterialColors:', error);
+    return generateHTMLResponse('Error', `Failed to retrieve raw material colors: ${error.message}`);
   }
 };
 
@@ -7127,6 +8649,8 @@ export const executeAITool = async (intent) => {
       // Raw Materials, Processes, Attributes
       case 'getRawMaterials':
         return await getRawMaterials(intent.params);
+      case 'getRawMaterialColors':
+        return await getRawMaterialColors(intent.params);
       case 'getProcesses':
         return await getProcesses(intent.params);
       case 'getProductAttributes':

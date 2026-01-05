@@ -273,6 +273,11 @@ export const bulkImportYarnCatalogs = async (yarnCatalogs, batchSize = 50) => {
     failed: 0,
     errors: [],
     processingTime: 0,
+    validation: {
+      missingYarnTypes: [],
+      missingCountSizes: [],
+      missingBlends: [],
+    },
   };
 
   const startTime = Date.now();
@@ -281,6 +286,60 @@ export const bulkImportYarnCatalogs = async (yarnCatalogs, batchSize = 50) => {
     // Validate input size
     if (yarnCatalogs.length > 1000) {
       throw new Error('Maximum 1000 yarn catalogs allowed per request');
+    }
+
+    // Pre-validate: Collect all unique IDs and check if they exist
+    const uniqueYarnTypeIds = [...new Set(yarnCatalogs.map(c => c.yarnType).filter(Boolean))];
+    const uniqueCountSizeIds = [...new Set(yarnCatalogs.map(c => c.countSize).filter(Boolean))];
+    const uniqueBlendIds = [...new Set(yarnCatalogs.map(c => c.blend).filter(Boolean))];
+
+    // Check which yarn types exist
+    const existingYarnTypes = await YarnType.find({ 
+      _id: { $in: uniqueYarnTypeIds.map(id => mongoose.Types.ObjectId.isValid(id) ? new mongoose.Types.ObjectId(id) : null).filter(Boolean) }
+    }).select('_id').lean();
+    
+    const existingYarnTypeIds = new Set(existingYarnTypes.map(yt => yt._id.toString()));
+    const missingYarnTypeIds = uniqueYarnTypeIds.filter(id => {
+      if (!mongoose.Types.ObjectId.isValid(id)) return true;
+      return !existingYarnTypeIds.has(id);
+    });
+
+    // Check which count sizes exist
+    const existingCountSizes = await CountSize.find({ 
+      _id: { $in: uniqueCountSizeIds.map(id => mongoose.Types.ObjectId.isValid(id) ? new mongoose.Types.ObjectId(id) : null).filter(Boolean) }
+    }).select('_id').lean();
+    
+    const existingCountSizeIds = new Set(existingCountSizes.map(cs => cs._id.toString()));
+    const missingCountSizeIds = uniqueCountSizeIds.filter(id => {
+      if (!mongoose.Types.ObjectId.isValid(id)) return true;
+      return !existingCountSizeIds.has(id);
+    });
+
+    // Check which blends exist
+    const existingBlends = await Blend.find({ 
+      _id: { $in: uniqueBlendIds.map(id => mongoose.Types.ObjectId.isValid(id) ? new mongoose.Types.ObjectId(id) : null).filter(Boolean) }
+    }).select('_id').lean();
+    
+    const existingBlendIds = new Set(existingBlends.map(b => b._id.toString()));
+    const missingBlendIds = uniqueBlendIds.filter(id => {
+      if (!mongoose.Types.ObjectId.isValid(id)) return true;
+      return !existingBlendIds.has(id);
+    });
+
+    // Store validation results
+    results.validation.missingYarnTypes = missingYarnTypeIds;
+    results.validation.missingCountSizes = missingCountSizeIds;
+    results.validation.missingBlends = missingBlendIds;
+
+    // Log validation warnings
+    if (missingYarnTypeIds.length > 0) {
+      console.warn(`[Bulk Import Validation] ${missingYarnTypeIds.length} missing yarn type IDs:`, missingYarnTypeIds.slice(0, 10));
+    }
+    if (missingCountSizeIds.length > 0) {
+      console.warn(`[Bulk Import Validation] ${missingCountSizeIds.length} missing count size IDs:`, missingCountSizeIds.slice(0, 10));
+    }
+    if (missingBlendIds.length > 0) {
+      console.warn(`[Bulk Import Validation] ${missingBlendIds.length} missing blend IDs:`, missingBlendIds.slice(0, 10));
     }
 
     // Process yarn catalogs in batches
@@ -330,6 +389,21 @@ export const bulkImportYarnCatalogs = async (yarnCatalogs, batchSize = 50) => {
               }
             });
 
+            // Pre-check: Skip if we know the IDs don't exist (from pre-validation)
+            const yarnTypeIdStr = String(yarnCatalogData.yarnType);
+            const countSizeIdStr = String(yarnCatalogData.countSize);
+            const blendIdStr = String(yarnCatalogData.blend);
+            
+            if (results.validation.missingYarnTypes.includes(yarnTypeIdStr)) {
+              throw new Error(`Yarn type with ID ${yarnTypeIdStr} not found in database. Please ensure the yarn type exists before importing.`);
+            }
+            if (results.validation.missingCountSizes.includes(countSizeIdStr)) {
+              throw new Error(`Count size with ID ${countSizeIdStr} not found in database. Please ensure the count size exists before importing.`);
+            }
+            if (results.validation.missingBlends.includes(blendIdStr)) {
+              throw new Error(`Blend with ID ${blendIdStr} not found in database. Please ensure the blend exists before importing.`);
+            }
+
             // Convert IDs to embedded objects
             const processedData = await convertIdsToEmbedded(rawData);
 
@@ -367,11 +441,27 @@ export const bulkImportYarnCatalogs = async (yarnCatalogs, batchSize = 50) => {
             }
           } catch (error) {
             results.failed++;
-            results.errors.push({
+            const errorMessage = error.message || error.toString();
+            const errorDetails = {
               index: globalIndex,
               yarnName: yarnCatalogData.yarnName || 'N/A',
-              error: error.message,
-            });
+              error: errorMessage,
+              yarnType: yarnCatalogData.yarnType || 'N/A',
+              countSize: yarnCatalogData.countSize || 'N/A',
+              blend: yarnCatalogData.blend || 'N/A',
+            };
+            
+            // Add stack trace in development mode for debugging
+            if (process.env.NODE_ENV === 'development') {
+              errorDetails.stack = error.stack;
+            }
+            
+            results.errors.push(errorDetails);
+            
+            // Log first few errors for debugging
+            if (results.errors.length <= 5) {
+              console.error(`[Bulk Import Error ${results.errors.length}]:`, errorDetails);
+            }
           }
         });
         
@@ -398,6 +488,49 @@ export const bulkImportYarnCatalogs = async (yarnCatalogs, batchSize = 50) => {
     results.processingTime = endTime - startTime;
     
     console.log(`Bulk import yarn catalogs completed in ${results.processingTime}ms: ${results.created} created, ${results.updated} updated, ${results.failed} failed`);
+    
+    // Log error summary if there are failures
+    if (results.failed > 0) {
+      console.error(`\n[Bulk Import] ${results.failed} records failed out of ${results.total} total`);
+      
+      // Log validation issues
+      if (results.validation.missingYarnTypes.length > 0) {
+        console.error(`\n[Validation Issue] ${results.validation.missingYarnTypes.length} yarn type IDs not found in database:`);
+        console.error(`  Missing yarn type IDs:`, results.validation.missingYarnTypes.slice(0, 10));
+        console.error(`  Suggestion: Please ensure these yarn types exist in the database before importing.`);
+        console.error(`  You can check existing yarn types using: GET /v1/yarn-management/yarn-types`);
+      }
+      if (results.validation.missingCountSizes.length > 0) {
+        console.error(`\n[Validation Issue] ${results.validation.missingCountSizes.length} count size IDs not found in database:`);
+        console.error(`  Missing count size IDs:`, results.validation.missingCountSizes.slice(0, 10));
+      }
+      if (results.validation.missingBlends.length > 0) {
+        console.error(`\n[Validation Issue] ${results.validation.missingBlends.length} blend IDs not found in database:`);
+        console.error(`  Missing blend IDs:`, results.validation.missingBlends.slice(0, 10));
+      }
+      
+      // Group errors by error message to identify common issues
+      const errorGroups = {};
+      results.errors.forEach(err => {
+        const key = err.error || 'Unknown error';
+        if (!errorGroups[key]) {
+          errorGroups[key] = { count: 0, examples: [] };
+        }
+        errorGroups[key].count++;
+        if (errorGroups[key].examples.length < 3) {
+          errorGroups[key].examples.push({
+            index: err.index,
+            yarnName: err.yarnName
+          });
+        }
+      });
+      
+      console.error('\n[Error Summary]:');
+      Object.entries(errorGroups).forEach(([errorMsg, group]) => {
+        console.error(`  "${errorMsg}": ${group.count} occurrences`);
+        console.error(`    Examples:`, group.examples);
+      });
+    }
     
     return results;
     

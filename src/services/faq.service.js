@@ -549,246 +549,104 @@ Please provide a helpful response based on this FAQ knowledge.`
     
     // Step 4: Final fallback - no FAQ match and no AI tool
     if (allFAQs.length === 0) {
-      return {
-        type: 'faq',
-        response: "I don't have any FAQ knowledge yet. Please train me with some questions and answers first.",
-        confidence: 0,
-        source: 'faq_vector_search',
-        fallback: true
-      };
-    } else {
-      // Step 5: AI Agent Fallback - Handle queries not covered by FAQ or AI tools
-      console.log('No FAQ or AI tool match found, using AI agent fallback for:', normalizedQuestion);
-      
-      // Detect context category from question
-      const contextCategory = detectContextCategory(normalizedQuestion);
-      let contextData = null;
-      
-      if (contextCategory) {
-        console.log(`Context detected: ${contextCategory}`);
-        contextData = await fetchContextData(contextCategory);
+      // Use conversation service for natural conversation handling
+      console.log('No FAQ knowledge, using conversation service for:', normalizedQuestion);
+      try {
+        const conversationResponse = await conversationService.processNaturalConversation(question, 'faq-session');
+        
+        // Convert conversation service response to FAQ service format
+        if (conversationResponse.type === 'data_response') {
+          return {
+            type: 'ai_tool',
+            intent: conversationResponse.intent,
+            response: conversationResponse.dataHtml,
+            conversationalMessage: conversationResponse.conversationalMessage,
+            confidence: 0.9,
+            source: 'conversation_service'
+          };
+        } else if (conversationResponse.type === 'clarification') {
+          return {
+            type: 'faq',
+            response: conversationResponse.message,
+            suggestions: conversationResponse.options || conversationResponse.suggestions,
+            confidence: 0.8,
+            source: 'conversation_service',
+            clarification: true
+          };
+        } else {
+          return {
+            type: 'faq',
+            response: conversationResponse.message,
+            suggestions: conversationResponse.suggestions,
+            confidence: 0.8,
+            source: 'conversation_service'
+          };
+        }
+      } catch (convError) {
+        console.error('Conversation service error:', convError);
+        return {
+          type: 'faq',
+          response: "I don't have any FAQ knowledge yet. Please train me with some questions and answers first.",
+          confidence: 0,
+          source: 'faq_vector_search',
+          fallback: true
+        };
       }
+    } else {
+      // Step 5: Use conversation service for queries not covered by FAQ or AI tools
+      console.log('No FAQ or AI tool match found, using conversation service for:', normalizedQuestion);
       
       try {
-        // Build system prompt with context data if available
-        let systemPrompt = `You are an AI agent of the Addon System, a comprehensive retail business intelligence platform. 
-
-SYSTEM CAPABILITIES & USE CASES:
-
-📊 Analytics & Reporting (Complete)
-- Sales trends, product performance, store analysis
-- Real-time business insights and KPI tracking
-
-🔮 Demand Forecasting (Advanced)
-- Product & store-level predictions
-- AI-powered sales forecasting
-
-📦 Inventory Management (Smart)
-- Replenishment recommendations
-- Stock optimization and demand planning
-
-🏪 Store Performance (Real-time)
-- Individual store analytics
-- Performance comparison and optimization
-
-🧵 Yarn Management (Complete)
-- Yarn catalog, inventory, transactions
-- Yarn types, suppliers, colors, blends, count sizes
-- Yarn issue and return tracking
-
-🏭 Production Management (Complete)
-- Production orders, articles, machines
-- Raw materials, processes, product attributes
-- Storage slots and inventory tracking
-
-🎯 KEY USE CASES:
-1. Sales Analysis: Track product performance, identify top sellers, analyze trends
-2. Store Optimization: Compare store performance, identify improvement opportunities  
-3. Demand Planning: Forecast future sales, optimize inventory levels
-4. Product Insights: Analyze individual product performance across stores
-5. Geographic Analysis: City-wise performance, regional trends
-6. Inventory Optimization: Prevent stockouts, reduce excess inventory
-7. Yarn Management: Track yarn inventory, transactions, types, suppliers
-8. Production Tracking: Monitor production orders, articles, machine status
-
-💡 HOW TO USE:
-• Ask for reports: "Show me top products", "Generate sales report"
-• Analyze specific items: "Give me PE Mens Full Rib analysis"
-• Check store performance: "Show me store ABC data"
-• Get forecasts: "Next month sales forecast for Product X in Mumbai"
-• Yarn queries: "Show me yarn blends", "What yarn types do we have?"
-• Production queries: "Show me production orders", "What machines are on Floor 1?"
-
-IMPORTANT: You are in development and learning phase, improving day by day. Some advanced features may still be in development.
-
-RESPONSE GUIDELINES:
-- Be helpful, professional, and conversational
-- Acknowledge what you can do and what's in development
-- Suggest specific questions they can ask that you can handle
-- If they ask about capabilities, explain what's available
-- If they ask about something not yet implemented, explain it's in development
-- Always provide helpful alternatives they can ask about
-- Be encouraging about future improvements`;
-
-        // Add context data to system prompt if available
-        if (contextData && contextData.data && contextData.data.length > 0) {
-          systemPrompt += `\n\n📋 CURRENT CONTEXT: The user is asking about ${contextData.category}.
-          
-AVAILABLE DATA FOR ${contextData.category.toUpperCase()}:
-Total Records: ${contextData.total}
-Recent Data (showing up to 20 records):
-${JSON.stringify(contextData.data.slice(0, 20), null, 2)}
-
-IMPORTANT: Use this actual data to answer the user's question. Reference specific records, names, counts, and details from the data above. If the user asks a question about this category, use the provided data to give accurate, specific answers.`;
-
-          // Add category-specific guidance
-          switch (contextCategory) {
-            case 'yarn_blends':
-              systemPrompt += `\n\nFor yarn blends, you can answer questions like:
-- "How many blends do we have?" → Answer: ${contextData.total} blends
-- "What blends are available?" → List the blend names from the data
-- "Tell me about [blend name]" → Find and describe that specific blend
-- "Which blends are active?" → Filter and list active blends`;
-              break;
-            case 'yarn_types':
-              systemPrompt += `\n\nFor yarn types, you can answer questions like:
-- "How many yarn types?" → Answer: ${contextData.total} types
-- "What yarn types do we have?" → List the type names from the data
-- "Tell me about [type name]" → Find and describe that specific type`;
-              break;
-            case 'yarn_suppliers':
-              systemPrompt += `\n\nFor yarn suppliers, you can answer questions like:
-- "How many suppliers?" → Answer: ${contextData.total} suppliers
-- "What suppliers do we have?" → List supplier names and brands
-- "Tell me about [supplier name]" → Find and describe that specific supplier`;
-              break;
-            case 'yarn_colors':
-              systemPrompt += `\n\nFor yarn colors, you can answer questions like:
-- "How many colors?" → Answer: ${contextData.total} colors
-- "What colors are available?" → List color names and codes
-- "Tell me about [color name]" → Find and describe that specific color`;
-              break;
-            case 'yarn_count_sizes':
-              systemPrompt += `\n\nFor yarn count sizes, you can answer questions like:
-- "How many count sizes?" → Answer: ${contextData.total} count sizes
-- "What count sizes do we have?" → List the count size names
-- "Tell me about [count size]" → Find and describe that specific count size`;
-              break;
-            case 'yarn_catalog':
-              systemPrompt += `\n\nFor yarn catalog, you can answer questions like:
-- "How many yarns in catalog?" → Answer: ${contextData.total} yarns
-- "What yarns are available?" → List yarn names and details
-- "Tell me about [yarn name]" → Find and describe that specific yarn`;
-              break;
-            case 'raw_materials':
-              systemPrompt += `\n\nFor raw materials, you can answer questions like:
-- "How many raw materials?" → Answer: ${contextData.total} materials
-- "What raw materials do we have?" → List material names and details
-- "Tell me about [material name]" → Find and describe that specific material`;
-              break;
-            case 'processes':
-              systemPrompt += `\n\nFor processes, you can answer questions like:
-- "How many processes?" → Answer: ${contextData.total} processes
-- "What processes do we have?" → List process names
-- "Tell me about [process name]" → Find and describe that specific process`;
-              break;
-            case 'product_attributes':
-              systemPrompt += `\n\nFor product attributes, you can answer questions like:
-- "How many attributes?" → Answer: ${contextData.total} attributes
-- "What attributes do we have?" → List attribute names
-- "Tell me about [attribute name]" → Find and describe that specific attribute`;
-              break;
-          }
+        const conversationResponse = await conversationService.processNaturalConversation(question, 'faq-session');
+        
+        // Convert conversation service response to FAQ service format
+        if (conversationResponse.type === 'data_response') {
+          return {
+            type: 'ai_tool',
+            intent: conversationResponse.intent,
+            response: conversationResponse.dataHtml,
+            conversationalMessage: conversationResponse.conversationalMessage,
+            confidence: 0.9,
+            source: 'conversation_service'
+          };
+        } else if (conversationResponse.type === 'clarification') {
+          return {
+            type: 'faq',
+            response: conversationResponse.message,
+            suggestions: conversationResponse.options || conversationResponse.suggestions,
+            confidence: 0.8,
+            source: 'conversation_service',
+            clarification: true
+          };
+        } else {
+          return {
+            type: 'faq',
+            response: conversationResponse.message,
+            suggestions: conversationResponse.suggestions,
+            confidence: 0.8,
+            source: 'conversation_service'
+          };
         }
-
-        const aiAgentResponse = await openai.chat.completions.create({
-          model: 'gpt-3.5-turbo',
-          messages: [
-            {
-              role: 'system',
-              content: systemPrompt
-            },
-            {
-              role: 'user',
-              content: `User Query: "${normalizedQuestion}"
-
-${contextData ? `\nNote: You have access to ${contextData.category} data. Use it to answer the user's question accurately with specific details from the data.` : '\nPlease respond as the Addon System AI agent, helping the user understand what you can do and suggesting alternative questions they can ask.'}`
-            }
-          ],
-          max_tokens: 600,
-          temperature: 0.7
-        });
-        
-        const aiAgentAnswer = aiAgentResponse.choices[0]?.message?.content?.trim();
-        
+      } catch (convError) {
+        console.error('Conversation service error:', convError);
+        // Final fallback if conversation service fails
         return {
-          type: 'ai_agent',
-          response: aiAgentAnswer,
-          confidence: 0.8,
-          source: 'ai_agent_fallback',
-          originalQuery: normalizedQuestion,
+          type: 'faq',
+          response: "I apologize, but I'm having trouble processing your question right now. Could you please rephrase it or try asking about sales data, products, stores, yarn management, or production?",
+          confidence: 0.5,
+          source: 'faq_fallback',
           suggestions: [
             "Show me top products",
-            "Generate sales report",
-            "Give me product analysis for [Product Name]",
-            "Show me store performance data",
-            "What are your capabilities?",
-            "Show me analytics dashboard"
-          ]
-        };
-        
-      } catch (aiAgentError) {
-        console.error('AI Agent fallback failed:', aiAgentError);
-        
-        // Final fallback response
-        return {
-          type: 'ai_agent',
-          response: `I'm the Addon System AI agent, and I'm here to help you with retail business intelligence! 
-
-While I'm still learning and some features are in development, I can currently help you with:
-
-📊 **Analytics & Reports**
-- Show top products and sales data
-- Generate sales reports and performance analysis
-- Analyze individual products and stores
-
-🔮 **Forecasting & Planning**
-- Sales forecasts for products and locations
-- Demand planning and inventory insights
-
-💡 **Try asking me:**
-• "Show me top products"
-• "Generate sales report" 
-• "Give me [Product Name] analysis"
-• "What are your capabilities?"
-
-I'm improving every day and will be able to handle more complex queries soon!`,
-          confidence: 0.7,
-          source: 'ai_agent_fallback',
-          originalQuery: normalizedQuestion,
-          suggestions: [
-            "Show me top products",
-            "Generate sales report", 
-            "What are your capabilities?",
-            "Show me analytics dashboard"
+            "Show me sales data",
+            "Show me yarn inventory",
+            "Show me stores"
           ]
         };
       }
     }
-    
   } catch (error) {
-    console.error('Error in askQuestion:', error);
-    
-    if (error instanceof ApiError) throw error;
-    
-    // Return a helpful error message
-    return {
-      type: 'error',
-      response: "I'm having trouble processing your question right now. Please try again in a moment.",
-      confidence: 0,
-      source: 'error_handler',
-      error: error.message
-    };
+    console.error('FAQ service error:', error);
+    throw error;
   }
 };
 
@@ -844,15 +702,13 @@ export const getAllFAQs = async (options = {}) => {
  */
 export const deleteFAQ = async (faqId) => {
   try {
-    const faq = await FaqVector.findByIdAndDelete(faqId);
-    
-    if (!faq) {
+    const deletedFaq = await FaqVector.findByIdAndDelete(faqId);
+    if (!deletedFaq) {
       throw new ApiError(404, 'FAQ not found');
     }
-    
     return {
       message: 'FAQ deleted successfully',
-      faqId: faq._id
+      faq: deletedFaq
     };
   } catch (error) {
     if (error instanceof ApiError) throw error;
@@ -864,37 +720,15 @@ export const deleteFAQ = async (faqId) => {
  * Update FAQ by ID
  * @param {string} faqId - FAQ ID
  * @param {Object} updateData - Update data
- * @returns {Promise<Object>} - Update result
+ * @returns {Promise<Object>} - Updated FAQ
  */
 export const updateFAQ = async (faqId, updateData) => {
   try {
-    const { question, answer } = updateData;
-    
-    if (question && question.trim()) {
-      // Generate new embedding if question changed
-      const embedding = await generateEmbedding(question.trim());
-      updateData.embedding = embedding;
-    }
-    
-    const faq = await FaqVector.findByIdAndUpdate(
-      faqId,
-      { ...updateData, updatedAt: new Date() },
-      { new: true, runValidators: true }
-    );
-    
-    if (!faq) {
+    const updatedFaq = await FaqVector.findByIdAndUpdate(faqId, updateData, { new: true });
+    if (!updatedFaq) {
       throw new ApiError(404, 'FAQ not found');
     }
-    
-    return {
-      message: 'FAQ updated successfully',
-      faq: {
-        id: faq._id,
-        question: faq.question,
-        answer: faq.answer,
-        updatedAt: faq.updatedAt
-      }
-    };
+    return updatedFaq;
   } catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(500, `Failed to update FAQ: ${error.message}`);
@@ -907,21 +741,10 @@ export const updateFAQ = async (faqId, updateData) => {
  */
 export const getFAQStats = async () => {
   try {
-    const [totalFAQs, recentFAQs, topQuestions] = await Promise.all([
-      FaqVector.countDocuments(),
-      FaqVector.countDocuments({ createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } }),
-      FaqVector.aggregate([
-        { $sort: { createdAt: -1 } },
-        { $limit: 5 },
-        { $project: { question: 1, createdAt: 1 } }
-      ])
-    ]);
-    
+    const total = await FaqVector.countDocuments();
     return {
-      totalFAQs,
-      recentFAQs,
-      topQuestions,
-      lastUpdated: new Date()
+      total,
+      message: `Total FAQs: ${total}`
     };
   } catch (error) {
     throw new ApiError(500, `Failed to get FAQ stats: ${error.message}`);
@@ -973,15 +796,13 @@ export const getFaqVectors = async (filter = {}, options = {}) => {
  */
 export const deleteFaqVector = async (faqId) => {
   try {
-    const faq = await FaqVector.findByIdAndDelete(faqId);
-    
-    if (!faq) {
-      throw new ApiError(404, 'FAQ vector not found');
+    const deletedFaq = await FaqVector.findByIdAndDelete(faqId);
+    if (!deletedFaq) {
+      throw new ApiError(404, 'FAQ not found');
     }
-    
     return {
-      message: 'FAQ vector deleted successfully',
-      faqId: faq._id
+      message: 'FAQ deleted successfully',
+      faq: deletedFaq
     };
   } catch (error) {
     if (error instanceof ApiError) throw error;

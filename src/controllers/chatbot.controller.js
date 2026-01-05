@@ -8,7 +8,7 @@ import * as chatbotService from '../services/chatbot.service.js';
  * @param {Object} res - Express response object
  */
 export const processChatMessage = catchAsync(async (req, res) => {
-  const { message } = req.body;
+  const { message, sessionId } = req.body;
   
   if (!message || typeof message !== 'string') {
     return res.status(httpStatus.BAD_REQUEST).json({
@@ -17,7 +17,13 @@ export const processChatMessage = catchAsync(async (req, res) => {
     });
   }
 
-  const response = await chatbotService.processMessage(message);
+  // Use sessionId from request or generate a default one
+  const options = {
+    sessionId: sessionId || req.sessionID || 'default',
+    debug: req.query.debug === 'true'
+  };
+
+  const response = await chatbotService.processMessage(message, options);
   
   res.status(httpStatus.OK).json({
     success: true,

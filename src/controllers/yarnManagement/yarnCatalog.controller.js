@@ -56,13 +56,28 @@ export const bulkImportYarnCatalogs = catchAsync(async (req, res) => {
     details: {
       successful: results.created + results.updated,
       errors: results.errors
-    }
+    },
+    validation: results.validation && (results.validation.missingYarnTypes.length > 0 || 
+             results.validation.missingCountSizes.length > 0 || 
+             results.validation.missingBlends.length > 0) ? {
+      missingYarnTypes: results.validation.missingYarnTypes,
+      missingCountSizes: results.validation.missingCountSizes,
+      missingBlends: results.validation.missingBlends,
+      suggestion: 'Please ensure all yarn types, count sizes, and blends exist in the database before importing. You can check existing records using the respective GET endpoints.'
+    } : undefined
   };
 
   const statusCode = results.failed === 0 ? httpStatus.OK : 
                     results.failed === results.total ? httpStatus.BAD_REQUEST : 
                     httpStatus.PARTIAL_CONTENT;
 
-  res.status(statusCode).send(response);
+  // Log detailed errors if all failed
+  if (results.failed === results.total && results.errors.length > 0) {
+    console.error(`[Bulk Import] All ${results.total} records failed. First 10 errors:`, 
+      results.errors.slice(0, 10).map(e => ({ index: e.index, yarnName: e.yarnName, error: e.error }))
+    );
+  }
+
+  res.status(statusCode).json(response);
 });
 
